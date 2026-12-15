@@ -163,13 +163,13 @@ static int read_int(const char *prompt, int *out_value)
 static void print_menu(void)
 {
     printf("\n===== 音乐库管理系统 =====\n");
-    printf("F1 浏览全部歌曲\n");
-    printf("F2 按编号精确查询\n");
-    printf("F3 歌名 / 歌手前缀搜索\n");
-    printf("F4 按发行日期 / 时长的区间查询\n");
-    printf("F5 时长 / 发行日期 Top-N 排行榜\n");
-    printf("F6 播放列表\n");
-    printf("F7 播放历史\n");
+    printf("F1 按编号精确查询\n");
+    printf("F2 按歌名 / 歌手前缀检索\n");
+    printf("F3 按发行日期 / 时长区间筛选\n");
+    printf("F4 按发行日期 / 时长排序取前 N 首\n");
+    printf("F5 播放列表（插入、删除、遍历）\n");
+    printf("F6 播放历史（入栈、回退上一首）\n");
+    printf("L  浏览全部歌曲\n");
     printf("Q  退出\n");
     printf("请选择：");
 }
@@ -179,7 +179,7 @@ static void print_menu(void)
  * ==================================================================
  */
 
-/* 浏览全部歌曲：不需要任何结构，直接顺序打印 songs 数组。 */
+/* 浏览全部歌曲（辅助功能，不属于需求 F1-F6）：不需要任何结构，直接顺序打印。 */
 static void do_browse_all(const Song *songs, int count)
 {
     int i;
@@ -190,7 +190,7 @@ static void do_browse_all(const Song *songs, int count)
     }
 }
 
-/* 按编号精确查：交给哈希表，找不到就是没这个编号。 */
+/* F1 按编号精确查询：交给哈希表，找不到就是没这个编号。 */
 static int do_find_by_id(const HashTable *table)
 {
     int id;
@@ -210,24 +210,59 @@ static int do_find_by_id(const HashTable *table)
     return 0;
 }
 
-/* 前缀搜索：先问搜歌名还是搜歌手，再去对应的 Trie 里取整个子树。 */
-static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie)
+/* 把一首歌放进 out，但同一首歌只放一次。
+ * visited 是一张按歌曲总数分配的标记表，下标就是这首歌在 songs 数组里的位置：
+ * 标记过就说明前面已经放过了，直接跳过。
+ */
+static DsStatus push_unique(SongList *out, Song *song, const Song *songs, int count,
+                            unsigned char *visited)
 {
-    char mode[INPUT_MAX];
+    int slot = (int)(song - songs);
+
+    if (slot < 0 || slot >= count) {
+        return DS_OK;
+    }
+    if (visited[slot] != 0) {
+        return DS_OK;
+    }
+
+    visited[slot] = 1;
+    return song_list_push(out, song);
+}
+
+/* 把结果按歌曲编号从小到大排好。
+ * 这里用插入排序：合并后的结果通常只有几十条，插入排序足够快，也不用额外引入 qsort。
+ */
+static void sort_by_song_id(SongList *list)
+{
+    int i;
+
+    for (i = 1; i < list->count; i++) {
+        Song *current = list->items[i];
+        int j = i - 1;
+
+        while (j >= 0 && list->items[j]->id > current->id) {
+            list->items[j + 1] = list->items[j];
+            j--;
+        }
+        list->items[j + 1] = current;
+    }
+}
+
+/* F2 按歌名或歌手前缀检索：歌名树和歌手树都查一遍，
+ * 合并后按编号去重（visited 标记）、按编号升序输出。
+ */
+static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie,
+                            const Song *songs, int count, unsigned char *visited)
+{
     char prefix[INPUT_MAX];
-    SongList out;
+    SongList title_hits;
+    SongList artist_hits;
+    SongList merged;
     DsStatus status;
+    int i;
 
-    printf("按歌名搜(1) 还是按歌手搜(2)：");
-    if (read_line(mode, sizeof(mode)) == NULL) {
-        return 0;
-    }
-    if (mode[0] != '1' && mode[0] != '2') {
-        printf("没有这个选项。\n");
-        return 0;
-    }
-
-    printf("请输入前缀：");
+    printf("请输入歌名或歌手的前缀：");
     if (read_line(prefix, sizeof(prefix)) == NULL) {
         return 0;
     }
@@ -236,30 +271,59 @@ static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie)
         return 0;
     }
 
-    status = song_list_init(&out);
+    status = song_list_init(&title_hits);
     if (status != DS_OK) {
         printf("%s\n", ds_status_message(status));
         return is_fatal(status);
     }
 
-    status = (mode[0] == '1') ? trie_prefix_search(title_trie, prefix, &out)
-                             : trie_prefix_search(artist_trie, prefix, &out);
+    status = song_list_init(&artist_hits);
+    if (status != DS_OK) {
+        printf("%s\n", ds_status_message(status));
+        song_list_free(&title_hits);
+        return is_fatal(status);
+    }
+
+    status = trie_prefix_search(title_trie, prefix, &title_hits);
     if (status == DS_OK) {
-        if (out.count == 0) {
+        status = trie_prefix_search(artist_trie, prefix, &artist_hits);
+    }
+    if (status == DS_OK) {
+        status = song_list_init(&merged);
+    }
+
+    if (status == DS_OK) {
+        /* 同一首歌可能既命中歌名又命中歌手，靠 visited 保证只出现一次。 */
+        memset(visited, 0, (size_t)count);
+        for (i = 0; i < title_hits.count && status == DS_OK; i++) {
+            status = push_unique(&merged, title_hits.items[i], songs, count, visited);
+        }
+        for (i = 0; i < artist_hits.count && status == DS_OK; i++) {
+            status = push_unique(&merged, artist_hits.items[i], songs, count, visited);
+        }
+        if (status == DS_OK) {
+            sort_by_song_id(&merged);
+        }
+    }
+
+    if (status == DS_OK) {
+        if (merged.count == 0) {
             printf("没有匹配的记录。\n");
         } else {
-            printf("命中 %d 首：\n", out.count);
-            print_song_list(&out);
+            printf("命中 %d 首（按编号升序）：\n", merged.count);
+            print_song_list(&merged);
         }
+        song_list_free(&merged);
     } else {
         printf("%s\n", ds_status_message(status));
     }
 
-    song_list_free(&out);
+    song_list_free(&artist_hits);
+    song_list_free(&title_hits);
     return is_fatal(status);
 }
 
-/* 区间查询：日期树和时长树各一棵，闭区间 [low, high]。 */
+/* F3 按发行日期或时长区间筛选：日期树和时长树各一棵，闭区间 [low, high]。 */
 static int do_range_query(const AvlTree *date_tree, const AvlTree *dur_tree)
 {
     char mode[INPUT_MAX];
@@ -316,7 +380,7 @@ static int do_range_query(const AvlTree *date_tree, const AvlTree *dur_tree)
     return is_fatal(status);
 }
 
-/* Top-N 排行榜：把 refs 交给 heap_top_n，它内部自己建小顶堆，不用长期留着。 */
+/* F4 按发行日期或时长排序取前 N 首：把 refs 交给 heap_top_n，它内部自己建小顶堆。 */
 static int do_top_n(Song **refs, int count)
 {
     char mode[INPUT_MAX];
@@ -362,7 +426,7 @@ static int do_top_n(Song **refs, int count)
     return is_fatal(status);
 }
 
-/* 播放列表：一个子菜单，反复操作同一个 Playlist。
+/* F5 播放列表：一个子菜单，反复操作同一个 Playlist。
  * 编号是否存在由这里先用 hash_find 校验，playlist 自己不依赖哈希表。
  */
 static int do_playlist(Playlist *playlist, const HashTable *table)
@@ -461,7 +525,7 @@ static int do_playlist(Playlist *playlist, const HashTable *table)
     }
 }
 
-/* 播放历史：压栈 = 开始播这首，出栈 = 回到上一首。 */
+/* F6 播放历史：压栈 = 开始播这首，出栈 = 回到上一首。 */
 static int do_history(History *history, const HashTable *table)
 {
     char choice[INPUT_MAX];
@@ -547,6 +611,7 @@ int app_run(void)
 {
     Song *songs = NULL;
     Song **refs = NULL;
+    unsigned char *visited = NULL;
     int count = 0;
     AvlTree *date_tree = NULL;
     AvlTree *dur_tree = NULL;
@@ -583,6 +648,13 @@ int app_run(void)
     }
     for (i = 0; i < count; i++) {
         refs[i] = &songs[i];
+    }
+
+    /* 前缀检索去重用：一个位置标记一首歌，和 songs 数组一一对应。 */
+    visited = (unsigned char *)malloc((size_t)count);
+    if (visited == NULL) {
+        printf("内存分配失败。\n");
+        goto cleanup;
     }
 
     /* ---------- 第 2 步：再建索引 ---------- */
@@ -634,35 +706,34 @@ int app_run(void)
 
         if (choice[0] == 'q' || choice[0] == 'Q') {
             running = 0;
+        } else if (choice[0] == 'l' || choice[0] == 'L') {
+            do_browse_all(songs, count);
         } else if (choice[0] == 'f' || choice[0] == 'F') {
             switch (choice[1]) {
             case '1':
-                do_browse_all(songs, count);
-                break;
-            case '2':
                 do_find_by_id(table);
                 break;
-            case '3':
-                if (do_prefix_search(title_trie, artist_trie)) {
+            case '2':
+                if (do_prefix_search(title_trie, artist_trie, songs, count, visited)) {
                     running = 0;
                 }
                 break;
-            case '4':
+            case '3':
                 if (do_range_query(date_tree, dur_tree)) {
                     running = 0;
                 }
                 break;
-            case '5':
+            case '4':
                 if (do_top_n(refs, count)) {
                     running = 0;
                 }
                 break;
-            case '6':
+            case '5':
                 if (do_playlist(playlist, table)) {
                     running = 0;
                 }
                 break;
-            case '7':
+            case '6':
                 if (do_history(history, table)) {
                     running = 0;
                 }
@@ -688,6 +759,7 @@ cleanup:
     hash_destroy(table);
     avl_destroy(date_tree);
     avl_destroy(dur_tree);
+    free(visited);
     free(refs);
     song_store_free(songs);
     return rc;
@@ -697,14 +769,15 @@ cleanup:
  * 六、菜单每一项调了哪个函数（对照用）
  * ==================================================================
  *
- * 浏览全部歌曲：        for 循环直接打印 songs[i]，不经过任何结构
- * 按编号精确查：        hash_find
- * 前缀搜歌名/歌手：     trie_prefix_search（歌名树 / 歌手树各一棵）
- * 区间查询：            avl_range_query（日期树 / 时长树各一棵）
- * Top-N 排行榜：        heap_top_n(refs, count, n, key, &out)
- * 播放列表：            playlist_push_back / playlist_insert_at /
- *                       playlist_remove_by_id / playlist_traverse
- * 播放历史：            history_push / history_pop / history_peek
+ * F1 按编号精确查询：  hash_find
+ * F2 前缀检索：        trie_prefix_search（歌名树、歌手树各一次），
+ *                      合并后用 visited 按编号去重，再按编号升序
+ * F3 区间筛选：        avl_range_query（日期树 / 时长树各一棵）
+ * F4 取前 N 首：       heap_top_n(refs, count, n, key, &out)
+ * F5 播放列表：        playlist_push_back / playlist_insert_at /
+ *                      playlist_remove_by_id / playlist_traverse
+ * F6 播放历史：        history_push / history_pop / history_peek
+ * 浏览全部（辅助）：   for 循环直接打印 songs[i]，不经过任何结构
  *
  * 每个功能打印的套路都一样：
  *   1) 先看函数返回值，不是 DS_OK 就打印 ds_status_message(status)；

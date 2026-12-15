@@ -15,6 +15,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+/* SongList 刚开始分配的格子数；不够时 push 会翻倍扩容。 */
+#define SONG_LIST_INIT_CAPACITY 8
+
 /* ==================================================================
  * 一、数据怎么存
  * ==================================================================
@@ -48,34 +51,47 @@
 /* 函数作用：创建一个空的 SongList，先给它 8 个格子。
  * 参数：list —— 要初始化的 SongList 的地址，不能是 NULL。
  * 返回：成功返回 DS_OK；list 是 NULL 返回 DS_ERR_NULL；内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. 先判断 list 是不是 NULL，是就直接返回 DS_ERR_NULL。
- * 2. 定一个初始容量，用 8 就够了（不够的时候 push 会自己扩大）。
- * 3. 用 malloc 申请 8 个 Song * 的数组，让 list->items 指向这块内存。
- * 4. 申请失败：把 items 置 NULL、count 和 capacity 都置 0，返回 DS_ERR_MEMORY。
- * 5. 申请成功：count 置 0，capacity 置 8，返回 DS_OK。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   1. list 是 NULL 直接返回 DS_ERR_NULL，后面所有判断都建立在这个前提上。
+ *   2. 申请 8 个 Song * 的数组；失败时把三个字段都清成 0，调用方看到的就是一个空列表。
+ *   3. 成功时 count 置 0、capacity 置 8，此时 items 里的 8 个格子都还没用到。
  */
 DsStatus song_list_init(SongList *list)
 {
-    (void)list;
-    return DS_ERR_INVALID_ARG;
+    if (list == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    list->items = (Song **)malloc(SONG_LIST_INIT_CAPACITY * sizeof(Song *));
+    if (list->items == NULL) {
+        list->count = 0;
+        list->capacity = 0;
+        return DS_ERR_MEMORY;
+    }
+
+    list->count = 0;
+    list->capacity = SONG_LIST_INIT_CAPACITY;
+    return DS_OK;
 }
 
 /* 函数作用：释放 SongList 用过的内存，把它恢复成空的样子。
  * 参数：list —— 要释放的 SongList 的地址，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. 先判断 list 是不是 NULL，是就直接返回，不要往下做。
- * 2. free(list->items)：只放这个地址数组。
- *    里面每首 Song 不是这里申请的，所以不要在这里 free。
- * 3. 把 items 置 NULL，count 和 capacity 都置 0。
- *    这样万一不小心被调用了两次，第二次 free(NULL) 也不会出问题。
- * 写完把下面的空实现（只有一句 (void)list;）删掉。
+ * 实现说明：
+ *   1. 只 free items 这个地址数组，里面每首 Song 不是这里申请的，一首都不能放。
+ *   2. 放完立刻把 items 置 NULL、count 和 capacity 置 0，
+ *      这样万一被调用两次，第二次 free(NULL) 也不会出问题。
  */
 void song_list_free(SongList *list)
 {
-    (void)list;
+    if (list == NULL) {
+        return;
+    }
+
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+    list->capacity = 0;
 }
 
 /* ==================================================================
@@ -86,36 +102,51 @@ void song_list_free(SongList *list)
 /* 函数作用：把一首歌的地址放到数组末尾；数组满了就先扩大一倍。
  * 参数：list —— 目标 SongList；song —— 要放进去的歌曲地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；扩大数组失败返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. list 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. 如果 count == capacity（已经放满），先把新容量算成 capacity * 2，
- *    再用 realloc 把 items 扩到这么大。
- * 3. realloc 的结果先存到一个临时变量里，确认不是 NULL 再赋回 items。
- *    这样即使失败，原来的数据还在，函数返回 DS_ERR_MEMORY 就行。
- * 4. 扩大成功后更新 capacity。
- * 5. 把 song 放进 items[count]，count 加 1，返回 DS_OK。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   1. list 或 song 是 NULL 返回 DS_ERR_NULL。
+ *   2. count == capacity 说明放满了，新容量取原来的一倍；
+ *      如果这个列表还没分配过格子（capacity 是 0），就先给 8 个。
+ *   3. realloc 的结果先存到临时变量，确认不是 NULL 再赋回 items。
+ *      直接写 items = realloc(...) 的话，一旦失败原来的数据就丢了。
+ *   4. 扩容成功才更新 capacity，然后把 song 放进 items[count]，count 加 1。
  */
 DsStatus song_list_push(SongList *list, Song *song)
 {
-    (void)list;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    if (list == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    if (list->count >= list->capacity) {
+        int new_capacity = (list->capacity > 0) ? list->capacity * 2 : SONG_LIST_INIT_CAPACITY;
+        Song **new_items = (Song **)realloc(list->items,
+                                            (size_t)new_capacity * sizeof(Song *));
+
+        if (new_items == NULL) {
+            return DS_ERR_MEMORY;
+        }
+        list->items = new_items;
+        list->capacity = new_capacity;
+    }
+
+    list->items[list->count] = song;
+    list->count++;
+    return DS_OK;
 }
 
 /* 函数作用：把 SongList 清空，但保留已经申请好的数组。
  * 参数：list —— 要清空的 SongList，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. list 是 NULL 就直接返回。
- * 2. 只要把 count 置 0 就算清空了。
- * 3. 不要 free 任何 Song，也不要 free items（下次还能接着用）。
- *    这里只是把地址「划掉」，Song 本体照旧由 song_store_free 负责。
- * 写完把下面的空实现（只有一句 (void)list;）删掉。
+ * 实现说明：
+ *   只把 count 置 0 就算清空了。不 free 任何 Song，也不 free items，
+ *   下次查询还能接着用同一块内存，不用反复申请释放。
  */
 void song_list_clear(SongList *list)
 {
-    (void)list;
+    if (list == NULL) {
+        return;
+    }
+
+    list->count = 0;
 }
 
 /* ==================================================================
