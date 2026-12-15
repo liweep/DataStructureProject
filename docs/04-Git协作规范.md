@@ -57,18 +57,18 @@ flowchart LR
 ### 3.1 规则
 
 1. 建议带类型前缀 `dev/`、`feature/`、`fix/`、`docs/`、`release/`，斜杠后不再出现第二个斜杠。
-2. 全小写，单词用单个连字符 `-` 连接，只允许字符 `a-z`、`0-9`、`-`、`/`。
+2. 分支前缀与模块名小写；`dev/` 的成员标识用姓名拼音的 PascalCase，即每个汉字的首个拼音字母大写，如 `LiYiLin`。单词用单个连字符 `-` 连接，只允许字符 `a-z`、`A-Z`、`0-9`、`-`、`/`。
 3. 禁止中文、空格、下划线、连续连字符，禁止以连字符结尾；仅 `release/<版本>` 允许版本号中的点号。
-4. `feature`/`fix`/`docs`/`release` 斜杠后紧跟模块名，再跟简述；`dev` 斜杠后为成员标识与模块，如 `dev/liyilin-avl`。总长度 3-40 字符，简述不超过 3 个单词。
+4. `feature`/`fix`/`docs`/`release` 斜杠后紧跟模块名，再跟简述；`dev` 斜杠后为成员标识与模块，如 `dev/LiYiLin-avl`。总长度 3-40 字符，简述不超过 3 个单词。
 5. 一个分支只做一件事，简述能一眼看出改了什么。
-6. 模块名取固定清单：`hash`（M2）、`trie`（M3）、`heap`（M4）、`playlist`（M5）、`history`（M6）、`avl`、`common`、`app`、`build`（M1）、`docs`（各责任人）；`dev` 分支的成员标识用姓名拼音，如 `liyilin`、`baiyifan`。
+6. 模块名取固定清单：`hash`（M2）、`trie`（M3）、`heap`（M4）、`playlist`（M5）、`history`（M6）、`avl`、`common`、`app`、`build`（M1）、`docs`（各责任人）；`dev` 分支的成员标识用姓名拼音 PascalCase，如 `LiYiLin`、`BaiYiFan`。
 
 ### 3.2 合法与非法示例
 
 | 合法示例 | 非法示例 |
 | --- | --- |
-| `dev/liyilin-avl` | `dev/利亿林-avl`（含中文） |
-| `dev/baiyifan-hash` | `dev/baiyifan_hash`（含下划线） |
+| `dev/LiYiLin-avl` | `dev/liyilin-avl`（成员标识未大写） |
+| `dev/BaiYiFan-hash` | `dev/BaiYiFan_hash`（含下划线） |
 | `feature/hash-chaining` | `Feature/Hash`（含大写） |
 | `feature/trie-prefix` | `feature/哈希表`（含中文） |
 | `feature/avl-rotation` | `feature/trie_prefix`（含下划线） |
@@ -82,12 +82,12 @@ flowchart LR
 # 每人首次建立个人开发分支（只建一次，保留到答辩）
 git switch develop
 git pull --rebase origin develop
-git switch -c dev/liyilin-avl
-git push -u origin dev/liyilin-avl
+git switch -c dev/LiYiLin-avl
+git push -u origin dev/LiYiLin-avl
 
 # 从个人分支切出任务分支
-git switch dev/liyilin-avl
-git pull --rebase origin dev/liyilin-avl
+git switch dev/LiYiLin-avl
+git pull --rebase origin dev/LiYiLin-avl
 git switch -c feature/avl-rotation
 
 # 每日同步任务分支并首次推送
