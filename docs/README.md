@@ -69,6 +69,7 @@
 | v1.3 | 2026-12-16 | 手写框架 | `src/*.c` 补齐结构体、46 个公开函数骨架与 TODO；构建零警告 |
 | v1.4 | 2026-12-16 | 框架文案优化 | 统一 `.c` 分区结构，注释改为直白中文；`05` 新增手写框架使用说明 |
 | v1.5 | 2026-12-16 | 测试与造数 | 新增 8 个 CTest 测试目标与 `gen_songs`；生成 1k/10k/100k 三档数据 |
+| v1.6 | 2026-12-16 | 手写边界调整 | `src/common.c` 的 `SongList` 动态数组由【手写】改为【AI 可辅助】；同步修订 `01` 8.3、`03` 三之一、`05` 10.2、M1 子文档与 M1 接口卡 |
 
 ## 五、待填写项汇总
 
@@ -142,7 +143,7 @@
 
 | 成员 | 学号 | 手写文件（`【手写】`） | AI 可辅助文件（`【AI 可辅助】`） |
 | --- | --- | --- | --- |
-| M1 利亿林 | 036254137 | `src/avl.c`：AVL/BST 结构体、插入、旋转、查找、区间查询、销毁；`src/common.c` 中的 `SongList` 动态数组 | `include/avl.h`、`include/common.h` 接口原型（本人确认）、`src/song.c` 的 CSV 加载与校验、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、`.gitignore` |
+| M1 利亿林 | 036254137 | `src/avl.c`：AVL/BST 结构体、插入、旋转、查找、区间查询、销毁 | `include/avl.h`、`include/common.h` 接口原型（本人确认）、`src/common.c` 的 `SongList` 动态数组、`src/song.c` 的 CSV 加载与校验、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、`.gitignore` |
 | M2 白意帆 | 036254127 | `src/hash_table.c`：哈希函数、桶链、插入/查找/删除、扩容 | `include/hash_table.h`、`tests/test_hash.c` |
 | M3 王傲寒 | 036254101 | `src/trie.c`：节点结构、插入、前缀检索、递归释放 | `include/trie.h`、`tests/test_trie.c` |
 | M4 黎微微 | 036254105 | `src/heap.c`：堆结构、上浮下沉、`heap_top_n` | `src/heap.c` 中的 `full_sort_top_n`（可用 `qsort` 或由 AI 起草后本人复核）、`include/heap.h`、`tests/test_heap.c` |
