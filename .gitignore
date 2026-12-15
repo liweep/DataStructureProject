@@ -1,2 +1,26 @@
+# Build output
+build/
+cmake-build-*/
+out/
 
+# Executables and objects
+*.exe
+*.o
+*.obj
+*.pdb
+*.ilk
+*.dll
+*.lib
 
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# Runtime output
+results/
+*.log
+
+# Keep small sample data, ignore large generated CSV
+data/*.csv
+!data/sample_songs.csv
