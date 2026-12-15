@@ -10,7 +10,7 @@
 | 版本 | v0.1 |
 | 日期 | 2026-12-15 |
 | 负责人 | M4（底层开发 / 堆与 Top-N 负责人） |
-| 状态 | 待评审 |
+| 状态 | 草案，本人维护 |
 | 文件编码 | UTF-8（无 BOM） |
 | 上位文档 | `01-项目概述与需求分析.md`、`02-系统架构与接口约定.md`、`03-团队分工与依赖关系.md`、`05-编码与测试规范.md`、`06-进度计划与交付物.md` |
 | 适用范围 | M4 本人的编码、自测、性能实测、报告撰写与答辩代码指认 |
@@ -28,7 +28,6 @@
 | 报告章号 | 第 6 章「堆与 Top-N」 |
 | 姓名 | 黎微微 |
 | 学号 | 036254105 |
-| 交叉评审对象 | M5（互为评审），评审重点见 `03` 第 8.1 节 |
 | 难度定级理由 | 完全二叉树数组表示固定，上浮下沉是模板化操作；难点不在结构本身，而在四件事：比较方向与并列规则必须唯一、Top-N 与自写全排序结果必须逐条一致、N 与总数的边界分支必须全部覆盖、两条实现路径的性能对比必须同口径可解释 |
 
 ## 三、负责模块与业务功能
@@ -72,7 +71,7 @@ M4 独立负责堆结构 `heap` 模块与 F4 功能的核心算法，是六个�
 | `include/avl.h`、`src/avl.c`、`tests/test_avl.c` | M1 | 交叉验证对方模块，只提比较方向确认意见 |
 | `include/hash_table.h`、`src/hash_table.c`、`include/trie.h`、`src/trie.c`、`include/playlist.h`、`src/playlist.c`、`include/history.h`、`src/history.c` | M2、M3、M5、M6 | 其他成员模块 |
 | `tests/test_common.c`、`tests/test_integration.c`、`tools/gen_songs.c`、`tools/perf_bench.c` | M6 | 测试框架与工具 |
-| `docs/*` 下非本文件的其他文档 | 各文档责任人 | 评审意见由责任人落笔 |
+| `docs/*` 下非本文件的其他文档 | 各文档责任人 | 修改由责任人落笔 |
 
 ### 4.3 接口原型（与 `02` 第 6.3 节逐字一致）
 
@@ -122,7 +121,7 @@ DsStatus full_sort_top_n(Song **songs, int count, int n, SortKey key, SongList *
 - [ ] 与 M1 当面确认比较方向：`SORT_KEY_RELEASE_DATE` 新者优先、`SORT_KEY_DURATION` 大者优先、并列按编号升序，双方各自写入子文档
 - [ ] 【AI 可辅助】建立 `include/heap.h`，保护宏 `DS_HEAP_H`，六个原型与 `02` 逐字一致
 - [ ] 【AI 可辅助】建立 `src/heap.c` 空实现，保证全仓库警告清零编译通过
-- [ ] 【AI 润色 + 本人定稿】提交本人接口卡十项（`03` 第 7.3 节），含复杂度、所有权、已知限制与联调注意事项
+- [ ] 【AI 润色 + 本人定稿】提交本人接口卡 5 项核心（`03` 第 7.3 节），含所有权与联调注意事项
 - [ ] 用 `data/sample_songs.csv` 手工核对若干条记录，确认字段含义与取值区间
 
 ### 5.2 第 3-4 天：核心操作完成
@@ -136,13 +135,12 @@ DsStatus full_sort_top_n(Song **songs, int count, int n, SortKey key, SongList *
 - [ ] 【AI 可辅助】补齐 `tests/test_heap.c` 核心用例 3-5 条（正常、边界、异常）并全部 PASS
 - [ ] 确认 `heap_top_n` 与 `full_sort_top_n` 在 1 千档样例上逐条一致
 
-### 5.3 第 5 天：单体测试与交叉评审
+### 5.3 第 5 天：单体测试
 
 - [ ] 【AI 可辅助】覆盖 N 为 1、N 等于 count、N 大于 count、N 小于等于 0 四种边界
 - [ ] 【AI 可辅助】覆盖并列字段值按编号升序、空堆 `heap_pop`、`heap_create` 非法容量四种异常
 - [ ] 与 M1 的 AVL 中序结果做 1 千档交叉验证，确认同一 `SortKey` 下顺序一致
 - [ ] 全量重编译警告清零，`ctest -R heap` 全绿
-- [ ] 与 M5 完成交叉评审，按 `03` 第 8.1 节逐项勾选并留下记录
 - [ ] 【AI 润色 + 本人定稿】提交单体测试记录：用例、输入、预期、实际、结论、执行日期
 
 ### 5.4 第 6-7 天：集成配合
@@ -270,7 +268,7 @@ ctest --test-dir DataStructureProject/build -R heap --output-on-failure
 | `push` / `pop` 完成 | `DataStructureProject/build/test_heap.exe` | 顺序与堆满用例 `[PASS]` |
 | `heap_top_n` 完成 | `DataStructureProject/build/test_heap.exe` | 四种 N 边界用例 `[PASS]` |
 | `full_sort_top_n` 完成 | `DataStructureProject/build/test_heap.exe` | 逐条一致用例 `[PASS]` |
-| 每次提 PR 前 | `ctest --test-dir DataStructureProject/build --output-on-failure` | 全绿无回归 |
+| 每次提交前 | `ctest --test-dir DataStructureProject/build --output-on-failure` | 全绿无回归 |
 | 第 8 天取数 | `DataStructureProject/build/perf_bench.exe` | CSV 表头与三档数据齐全 |
 
 ## 九、时间安排
@@ -281,7 +279,7 @@ ctest --test-dir DataStructureProject/build -R heap --output-on-failure
 | 第 2 天 | 接口卡、`heap.h` 与空实现、比较方向确认 | 接口卡、可编译头文件 | M1 |
 | 第 3 天 | `create` / `destroy` / `push` / `pop` | 堆基础操作可用 | M1 |
 | 第 4 天 | `heap_top_n` 与 `full_sort_top_n` | 两条实现路径完成 | M1 |
-| 第 5 天 | 边界用例补齐、交叉评审、AVL 交叉验证 | 单体测试记录 | M1、指导教师抽检 |
+| 第 5 天 | 边界用例补齐、AVL 交叉验证 | 单体测试记录 | M1、指导教师抽检 |
 | 第 6 天 | 配合菜单接入 F4，处理联调问题 | F4 可演示 | M1 |
 | 第 7 天 | Top-N 与 AVL 交叉验证结论、`v1.0` 回归 | 交叉验证记录 | M1 |
 | 第 8 天 | 三档 × N 四档实测、曲线与趋势解释 | CSV、曲线图、结论初稿 | M1、指导教师 |
@@ -360,7 +358,7 @@ ctest --test-dir DataStructureProject/build -R heap --output-on-failure
 | 1 | 比较方向写反 | Top-N 输出最旧的或最短的歌曲 | 用 5 条手工数据先纸上推演，再与 AVL 中序结果比对 | 只保留一个比较函数，改一处即可整体纠正，改后全量复测 |
 | 2 | 并列处理不一致 | `heap_top_n` 与 `full_sort_top_n` 在同值数据上顺序不同 | 两条路径复用同一比较函数，测试专门构造并列用例 | 固定并列规则为编号升序，逐条比对不一致即视为缺陷 |
 | 3 | 全排序基线退化 | 基线耗时异常高或低，曲线不符合预期 | 检查基线排序实现是否正确、是否在副本上排序、是否重复复制数据 | 改用堆排序实现基线并重跑三档，保留原始 CSV 说明变更 |
-| 4 | N 边界遗漏 | N 为 0、负数、大于 count 时崩溃或结果错 | 入口统一校验并把边界写成固定用例 | 边界用例全部纳入 `test_heap.exe`，缺一条不允许提 PR |
+| 4 | N 边界遗漏 | N 为 0、负数、大于 count 时崩溃或结果错 | 入口统一校验并把边界写成固定用例 | 边界用例全部纳入 `test_heap.exe`，缺一条不允许提交 |
 | 5 | 性能测试把数据加载计入 | 两条曲线几乎重合或耗时量级异常 | 复核计时区间只包住被测函数，加载单列一条用例 | 用 `perf_bench` 统一复测，丢弃本人异常数据点并说明原因 |
 | 6 | 堆容量与 N 不匹配 | `heap_top_n` 在 N 较大时返回 `DS_ERR_FULL` | 内部堆容量直接取 `min(N, count)` 申请 | 申请失败返回 `DS_ERR_MEMORY` 并释放临时空间，不改变 `out` |
 | 7 | 曲线点位缺档 | 某档数据无法生成或跑不完 | 先补跑该档，降低重复次数并登记环境 | 保留 1 万档完整曲线，报告中说明缺失原因，不删不利数据点 |
