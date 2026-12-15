@@ -130,12 +130,12 @@ if (-not (Test-GitBranch "develop")) {
 }
 
 $devBranches = @(
-    @{ Name = "dev/liyilin-avl"; Owner = "M1 利亿林" },
-    @{ Name = "dev/baiyifan-hash"; Owner = "M2 白意帆" },
-    @{ Name = "dev/wangaohan-trie"; Owner = "M3 王傲寒" },
-    @{ Name = "dev/liweiwei-heap"; Owner = "M4 黎微微" },
-    @{ Name = "dev/maminghui-playlist"; Owner = "M5 马铭彗" },
-    @{ Name = "dev/huanghongyan-history"; Owner = "M6 黄红艳" }
+    @{ Name = "dev/LiYiLin-avl"; Owner = "M1 利亿林" },
+    @{ Name = "dev/BaiYiFan-hash"; Owner = "M2 白意帆" },
+    @{ Name = "dev/WangAoHan-trie"; Owner = "M3 王傲寒" },
+    @{ Name = "dev/LiWeiWei-heap"; Owner = "M4 黎微微" },
+    @{ Name = "dev/MaMingHui-playlist"; Owner = "M5 马铭彗" },
+    @{ Name = "dev/HuangHongYan-history"; Owner = "M6 黄红艳" }
 )
 
 foreach ($item in $devBranches) {
