@@ -146,30 +146,63 @@ void trie_destroy(Trie *trie)
  * ==================================================================
  */
 
+/* 在 node 的孩子链里找字符为 ch 的孩子；找不到返回 NULL。 */
+static TrieNode *find_child(TrieNode *node, unsigned char ch)
+{
+    TrieNode *child = node->first_child;
+
+    while (child != NULL) {
+        if (child->ch == ch) {
+            return child;
+        }
+        child = child->next_sibling;
+    }
+    return NULL;
+}
+
 /* 函数作用：把一个名字（歌名或歌手）逐字符挂到树上，并在最后一个字符的节点上记下这首歌。
  * 参数：trie —— 目标树；key —— 名字字符串；song —— 这首歌的地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；key 是空串返回 DS_ERR_INVALID_ARG；
  *       内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. trie、key、song 里有 NULL 就返回 DS_ERR_NULL；key[0] 是 '\0' 返回 DS_ERR_INVALID_ARG。
- * 2. 准备一个 cur 指针从 trie->root 开始，再准备一个下标 i = 0。
- * 3. 对 key 里的每个字符重复下面两步：
- *    a) 比较时用 (unsigned char)key[i] 转一下，避免中文字符被当成负数。
- *    b) 在 cur 的孩子链里找这个字符：
- *       找到就把 cur 挪过去；
- *       没找到就 malloc 一个新节点（ch 存这个字符、两个指针置 NULL、
- *       先对它调 song_list_init），把它接进孩子链，node_count 加 1，再挪过去。
- * 4. 名字走完以后 cur 就是最后那个节点。先顺着它的 songs 查一遍，
- *    已经记过这首歌就别再放第二遍。
- * 5. 没有重复就 song_list_push(&cur->songs, song)，push 返回什么就返回什么。
- * 写完把下面的占位 return 删掉。
+ * 说明：节点分配失败时已建路径都是完整节点，下次插入可补齐；同一首歌重复插入保持幂等。
  */
 DsStatus trie_insert(Trie *trie, const char *key, Song *song)
 {
-    (void)trie;
-    (void)key;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    TrieNode *cur;
+    int i;
+
+    if (trie == NULL || key == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (key[0] == '\0') {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    cur = trie->root;
+    for (i = 0; key[i] != '\0'; ++i) {
+        unsigned char ch = (unsigned char)key[i];
+        TrieNode *child = find_child(cur, ch);
+
+        if (child == NULL) {
+            /* 这个字符还没有孩子：建一个新节点挂到孩子链最前面 */
+            child = new_node(ch);
+            if (child == NULL) {
+                return DS_ERR_MEMORY;
+            }
+            child->next_sibling = cur->first_child;
+            cur->first_child = child;
+            trie->node_count++;
+        }
+        cur = child;
+    }
+
+    /* 名字走完，cur 就是最后一个字符的节点；已经记过这首歌就不再放第二遍 */
+    for (i = 0; i < cur->songs.count; ++i) {
+        if (cur->songs.items[i] == song) {
+            return DS_OK;
+        }
+    }
+    return song_list_push(&cur->songs, song);
 }
 
 /* 函数作用：把名字开头是 prefix 的歌，全部放进 out。
