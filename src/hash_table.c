@@ -267,48 +267,63 @@ DsStatus hash_insert(HashTable *table, Song *song)
     return DS_OK;
 }
 
-/* 函数作用：按编号找一首歌。
- * 参数：table —— 目标表；song_id —— 要找的编号。
- * 返回：找到返回那首歌的地址（只保存地址，调用方不要 free）；
- *       没找到或 table 是 NULL 返回 NULL。
- * 写的时候按下面步骤：
- * 1. table 是 NULL 返回 NULL。
- * 2. 用 song_id % capacity 算出格子下标。
- * 3. 顺着这条链表一个一个比 node->song->id，相等就返回 node->song。
- * 4. 走到 NULL 还没找到，返回 NULL。
- * 写完把下面的占位 return 删掉。
+/* 查找歌曲：只在目标桶内顺链比对编号，命中返回借用的 Song *；
+ * 表句柄为空、编号非正、未命中都返回 NULL，调用方不得释放返回值。
  */
 Song *hash_find(const HashTable *table, int song_id)
 {
-    (void)table;
-    (void)song_id;
+    const HashNode *node;
+    int idx;
+
+    if (table == NULL || song_id <= 0) {
+        return NULL;
+    }
+
+    idx = hash_index(song_id, table->capacity);
+    for (node = table->buckets[idx]; node != NULL; node = node->next) {
+        if (node->song->id == song_id) {
+            return node->song;
+        }
+    }
     return NULL;
 }
 
-/* 函数作用：按编号从表里删掉一首歌（只删第一个匹配的）。
- * 参数：table —— 目标表；song_id —— 要删的编号。
- * 返回：成功 DS_OK；table 是 NULL 返回 DS_ERR_NULL；没有这个编号返回 DS_ERR_NOT_FOUND。
- * 写的时候按下面步骤：
- * 1. table 是 NULL 返回 DS_ERR_NULL。
- * 2. 算出格子下标，准备两个指针：
- *    prev 指向「前一个节点」，一开始是 NULL；
- *    cur  指向「当前节点」，一开始是 buckets[idx]。
- * 3. cur 一直往后走，每步都比 cur->song->id；
- *    没命中就 prev = cur、cur = cur->next。
- * 4. 命中后要分三种位置改指针，改错了链表就断：
- *    a) 删的是链表第一个：buckets[idx] 直接指向 cur->next。
- *    b) 删的是链表中间的节点：prev->next = cur->next。
- *    c) 删的是链表最后一个：它的 next 本来就是 NULL，
- *       用 b) 那一步照样接得上，所以不用单独写一个分支。
- * 5. free(cur) 放掉这个节点（Song 不要 free），size 减 1，返回 DS_OK。
- * 6. 整条链表走完还没找到，返回 DS_ERR_NOT_FOUND。
- * 写完把下面的占位 return 删掉。
+/* 按编号删除：prev 跟踪前驱，命中后区分表头与中间/表尾改指针；
+ * 先接好链再 free 节点，且只释放节点，不释放借用的 Song。
  */
 DsStatus hash_remove(HashTable *table, int song_id)
 {
-    (void)table;
-    (void)song_id;
-    return DS_ERR_INVALID_ARG;
+    HashNode *prev = NULL;
+    HashNode *cur;
+    int idx;
+
+    if (table == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (song_id <= 0) {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    idx = hash_index(song_id, table->capacity);
+    cur = table->buckets[idx];
+    while (cur != NULL && cur->song->id != song_id) {
+        prev = cur;
+        cur = cur->next;
+    }
+
+    if (cur == NULL) {
+        return DS_ERR_NOT_FOUND;
+    }
+
+    if (prev == NULL) {
+        table->buckets[idx] = cur->next; /* 表头：更新桶指针 */
+    } else {
+        prev->next = cur->next; /* 中间或表尾：前驱接后继 */
+    }
+
+    free(cur);
+    --table->size;
+    return DS_OK;
 }
 
 /* ==================================================================
