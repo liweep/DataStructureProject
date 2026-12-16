@@ -84,35 +84,55 @@ struct Heap {
  * 参数：capacity —— 最多能装几首歌，必须大于 0；
  *       key —— 按哪个字段比大小，只能是 SORT_KEY_RELEASE_DATE 或 SORT_KEY_DURATION。
  * 返回：成功返回新堆的地址；参数不合法或内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. capacity <= 0 返回 NULL。
- * 2. key 不是那两个合法值之一，也返回 NULL。
- * 3. 用 malloc 申请 capacity 个 Song * 的数组。
- * 4. 申请失败返回 NULL；成功就把 size 置 0，返回新堆的地址。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   先挡掉不合法的容量和排序字段，再分两次申请：先申请堆本体，再申请歌曲地址数组。
+ *   第二次申请失败要把第一次的堆本体也放掉，否则就漏内存了。
+ *   申请成功后 size 置 0，表示堆里还没有歌。
  */
 Heap *heap_create(int capacity, SortKey key)
 {
-    (void)capacity;
-    (void)key;
-    return NULL;
+    Heap *heap;
+
+    if (capacity <= 0) {
+        return NULL;
+    }
+    if (key != SORT_KEY_RELEASE_DATE && key != SORT_KEY_DURATION) {
+        return NULL;
+    }
+
+    heap = (Heap *)malloc(sizeof(Heap));
+    if (heap == NULL) {
+        return NULL;
+    }
+
+    heap->items = (Song **)malloc((size_t)capacity * sizeof(Song *));
+    if (heap->items == NULL) {
+        free(heap);
+        return NULL;
+    }
+
+    heap->size = 0;
+    heap->capacity = capacity;
+    heap->key = key;
+    return heap;
 }
 
 /* 函数作用：把堆用过的内存全部释放掉。
  * 参数：heap —— 要释放的堆，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. heap 是 NULL 就直接返回。
- * 2. free(heap->items) 只放这个地址数组，里面的 Song 不要 free。
- * 3. 再 free(heap) 放堆本体。
- * 写完把下面的空实现删掉。
+ * 实现说明：
+ *   只放 items 这个地址数组和堆本体，数组里每首 Song 都是别处申请的，一首都不能放。
+ *   heap 允许传 NULL，这样调用方在初始化失败时可以直接照常调用，不用额外判断。
  */
 void heap_destroy(Heap *heap)
 {
     if (heap == NULL) {
         return;
     }
-    /* 这里还差：放掉 items 数组，再放堆本体。 */
+
+    free(heap->items);
+    heap->items = NULL;
+    free(heap);
 }
 
 /* ==================================================================
