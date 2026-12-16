@@ -87,7 +87,7 @@
 | --- | --- | --- |
 | 负责文件 | 【AI 可辅助】`include/common.h`、`include/song.h`、`include/app.h`、`include/avl.h` | 共享头文件，基线确定后变更须先通知全员；原型可对照 `02` 生成初稿，本人逐行复核 |
 | 负责文件 | 【手写】`src/avl.c` | AVL 结构体、插入、四种旋转、查找、区间查询、销毁全部由本人逐行手写 |
-| 负责文件 | 【手写】`src/common.c`（`SongList` 动态数组） | `song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容由本人逐行手写 |
+| 负责文件 | 【AI 可辅助】`src/common.c`（`SongList` 动态数组） | `song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容可由 AI 起草，本人逐行复核、编译并跑通 `test_common` |
 | 负责文件 | 【AI 可辅助】`src/common.c`（`ds_status_message` 等其余部分）、`src/song.c`、`src/app.c`、`src/main.c` | 本人实现，首行写归属注释；可先由 AI 生成初稿，本人复核、编译并跑测试 |
 | 负责文件 | 【AI 可辅助】`tests/test_avl.c` | 用例草稿可用 AI 生成，本人复核后落笔，口径由 M6 统一 |
 | 负责文件 | 【AI 可辅助】`CMakeLists.txt` | 新增源文件或测试目标前先说明 |
@@ -163,7 +163,7 @@ int app_run(void);
 - [ ] 【手写】实现 `avl_find` 与 `avl_size`，未命中返回 `NULL`，空句柄返回 0
 - [ ] 【手写】实现 `avl_range_query`：闭区间、双向剪枝、按字段值升序写入 `out`
 - [ ] 【手写】实现 `avl_create`、`avl_destroy`（后序递归释放），`sort_key` 越界返回 `NULL`
-- [ ] 【手写】实现 `common.c` 的 `SongList` 动态数组：`song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容
+- [ ] 【AI 可辅助】实现 `common.c` 的 `SongList` 动态数组：`song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容，本人复核后跑通 `test_common`
 - [ ] 【AI 可辅助】编写 `tests/test_avl.c` 首批用例：空树、插入、重复键、查找命中与未命中、区间查询
 
 ### 5.3 第 5 天：单体测试全绿
@@ -361,19 +361,18 @@ ctest --test-dir DataStructureProject/build --output-on-failure
 
 | 标注 | 含义 | 典型文件 |
 | --- | --- | --- |
-| 【手写】 | 必须本人逐行手写，AI 只能解释、审查、提建议，不能直接生成代码 | `src/avl.c`；`src/common.c` 的 `SongList` 动态数组 |
-| 【AI 可辅助】 | AI 可生成初稿或样板，本人必须逐行复核、修改、编译并跑测试 | 四个共享头文件、`src/song.c`、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、数据与曲线 |
+| 【手写】 | 必须本人逐行手写，AI 只能解释、审查、提建议，不能直接生成代码 | `src/avl.c` |
+| 【AI 可辅助】 | AI 可生成初稿或样板，本人必须逐行复核、修改、编译并跑测试 | 四个共享头文件、`src/common.c` 的 `SongList` 动态数组、`src/song.c`、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、数据与曲线 |
 | 【AI 润色 + 本人定稿】 | AI 可润色表述，但个人技术章、AI 使用报告、答辩内容由本人撰写与核验 | 第 3、9、10 章、AI 使用报告、答辩 PPT 与讲稿 |
 
 ### 11.2 本人手写文件
 
 1. `src/avl.c`：节点结构体、`avl_create`、`avl_insert`、四种旋转、`avl_find`、`avl_range_query`、`avl_destroy`。
-2. `src/common.c` 的 `SongList` 动态数组：`song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容逻辑。
 
 ### 11.3 本人可用 AI 辅助的文件
 
 1. `include/common.h`、`include/song.h`、`include/app.h`、`include/avl.h`：原型可对照 `02` 生成初稿，本人逐行复核后入库。
-2. `src/song.c`、`src/main.c`、`src/app.c`，以及 `src/common.c` 的 `ds_status_message` 等非核心部分。
+2. `src/song.c`、`src/main.c`、`src/app.c`，以及 `src/common.c` 的 `SongList` 动态数组与 `ds_status_message` 等公共部分。
 3. `tests/test_avl.c`：用例草稿、断言模板可由 AI 生成，本人复核并跑通后入库。
 4. `CMakeLists.txt`、仓库根 `README.md` 构建说明、CSV 测试数据、性能曲线绘制、报告与 PPT 排版。
 
@@ -381,7 +380,7 @@ ctest --test-dir DataStructureProject/build --output-on-failure
 
 | 字段 | 填写要求 |
 | --- | --- |
-| 文件 | 精确到文件与函数，如 `src/app.c` 的 F2 去重逻辑 |
+| 文件 | 精确到文件与函数，如 `src/app.c` 的前缀搜索结果去重逻辑 |
 | 标注 | 【手写】/【AI 可辅助】/【AI 润色 + 本人定稿】 |
 | AI 工具 | 工具名称与版本 |
 | 使用环节 | 如「生成 `test_avl.c` 区间边界用例草稿」「排查旋转后高度未更新」 |
@@ -395,8 +394,6 @@ ctest --test-dir DataStructureProject/build --output-on-failure
 ### 11.5 声明模板
 
 本人声明 `src/avl.c` 的核心结构与算法为本人手写，未由 AI 直接生成。
-
-本人声明 `src/common.c` 中 `SongList` 动态数组的核心结构与算法为本人手写，未由 AI 直接生成。
 
 判断标准：本人必须能解释自己提交的每一行核心代码；答辩现场无法解释的实现一律退回重写。采纳的测试用例草稿必须先跑通再入库；未登记视为违规，按 `01` 8.3 与 `05` 第十章处理。
 
