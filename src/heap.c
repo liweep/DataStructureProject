@@ -11,6 +11,7 @@
  *   -> heap_top_n（前 N 名）-> full_sort_top_n（另一份实现，用来对照）
  *   -> heap_destroy（释放）。
  */
+
 #include "heap.h"
 
 #include <stddef.h>
@@ -140,26 +141,76 @@ void heap_destroy(Heap *heap)
  * ==================================================================
  */
 
+/* 取出这首歌在当前排序字段上的值。 */
+static int heap_song_value(const Song *song, SortKey key)
+{
+    if (key == SORT_KEY_DURATION) {
+        return song->duration_sec;
+    }
+    return song->release_date;
+}
+
+/* 判断 a 是不是比 b 更「大」。堆里说的「大」有两层意思：
+ *   1. 先比排序字段，字段值大的算更大；
+ *   2. 字段值一样时，编号小的算更大。
+ * 第二条是为了同分的歌排名稳定，不会这次排第 3、下次排第 4。
+ * 返回 1 表示 a 更大，返回 0 表示 a 不比 b 大（含两者完全相同）。
+ */
+static int heap_song_greater(const Song *a, const Song *b, SortKey key)
+{
+    int value_a = heap_song_value(a, key);
+    int value_b = heap_song_value(b, key);
+
+    if (value_a != value_b) {
+        return value_a > value_b;
+    }
+    return a->id < b->id;
+}
+
+/* 交换数组里两个位置上的歌曲地址。只换地址，不动 Song 本体。 */
+static void heap_swap(Song **items, int i, int j)
+{
+    Song *temp = items[i];
+
+    items[i] = items[j];
+    items[j] = temp;
+}
+
 /* 函数作用：往堆里放一首歌，并把它挪到合适的位置，这个动作叫「往上调整」。
  * 参数：heap —— 目标堆；song —— 要放进去的歌曲地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；堆已经装满返回 DS_ERR_FULL。
- * 写的时候按下面步骤：
- * 1. heap 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. size == capacity 说明数组满了，返回 DS_ERR_FULL。
- * 3. 把 song 放进去：items[size] = song，然后 size 加 1。
- * 4. 往上调整。新歌现在在 i = size-1 这个位置，一直做下面三件事：
- *    a) i 已经是 0（到堆顶了）就停；
- *    b) 算出父亲下标 p = (i - 1) / 2；
- *    c) 按「先比字段值再比编号」比一下：新歌比父亲更大就交换两者，再让 i = p 继续往上比；
- *       不比父亲大就停，说明位置已经合适。
- * 5. 返回 DS_OK。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   先把新歌放在数组末尾，然后一路和父亲比：
+ *   比父亲大就交换、继续往上；不比父亲大就停，说明位置已经合适。
+ *   父亲下标是 (i - 1) / 2，走到 0 号位置（堆顶）就自然停下。
+ *   新歌放在末尾时 size 才加 1，所以中途不需要回滚。
  */
 DsStatus heap_push(Heap *heap, Song *song)
 {
-    (void)heap;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    int i;
+
+    if (heap == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (heap->size >= heap->capacity) {
+        return DS_ERR_FULL;
+    }
+
+    i = heap->size;
+    heap->items[i] = song;
+    heap->size++;
+
+    while (i > 0) {
+        int parent = (i - 1) / 2;
+
+        if (!heap_song_greater(heap->items[i], heap->items[parent], heap->key)) {
+            break;
+        }
+        heap_swap(heap->items, i, parent);
+        i = parent;
+    }
+
+    return DS_OK;
 }
 
 /* 函数作用：把堆顶（最大的那首）拿出来，再把剩下的重新整理成堆，这个动作叫「往下调整」。
