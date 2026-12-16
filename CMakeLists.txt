@@ -5,9 +5,8 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-set(DS_SOURCES
-    src/main.c
-    src/app.c
+# 各业务模块的源文件：主程序和每个测试目标都复用这份列表。
+set(DS_MODULE_SOURCES
     src/common.c
     src/song.c
     src/hash_table.c
@@ -18,17 +17,45 @@ set(DS_SOURCES
     src/history.c
 )
 
-add_executable(ds_app ${DS_SOURCES})
-target_include_directories(ds_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-
 if(MSVC)
-    target_compile_options(ds_app PRIVATE /W4 /utf-8)
+    set(DS_WARNING_OPTIONS /W4 /utf-8)
 else()
-    target_compile_options(ds_app PRIVATE -Wall -Wextra -Wpedantic)
+    set(DS_WARNING_OPTIONS -Wall -Wextra -Wpedantic)
 endif()
 
-# Day 2/3 再逐步加入测试目标，例如：
-# enable_testing()
-# add_executable(test_hash tests/test_hash.c src/hash_table.c src/common.c)
-# target_include_directories(test_hash PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-# add_test(NAME test_hash COMMAND test_hash)
+# 主程序：菜单 + 集成流程 + 各模块。
+add_executable(ds_app src/app.c src/main.c ${DS_MODULE_SOURCES})
+target_include_directories(ds_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_options(ds_app PRIVATE ${DS_WARNING_OPTIONS})
+
+enable_testing()
+
+# 统一的测试目标生成方式：一个 tests/<name>.c 加上全部模块源文件。
+function(ds_add_test name)
+    add_executable(${name} tests/${name}.c ${DS_MODULE_SOURCES})
+    target_include_directories(${name} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+    )
+    target_compile_options(${name} PRIVATE ${DS_WARNING_OPTIONS})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+ds_add_test(test_common)
+ds_add_test(test_hash)
+ds_add_test(test_trie)
+ds_add_test(test_heap)
+ds_add_test(test_avl)
+ds_add_test(test_playlist)
+ds_add_test(test_history)
+ds_add_test(test_integration)
+
+# 集成测试需要知道样本 CSV 的位置，用绝对路径传进去，避免依赖工作目录。
+target_compile_definitions(test_integration PRIVATE
+    DS_SAMPLE_CSV="${CMAKE_CURRENT_SOURCE_DIR}/data/sample_songs.csv"
+)
+
+# 造数工具：gen_songs <count> <seed> <output_csv>
+add_executable(gen_songs tools/gen_songs.c)
+target_include_directories(gen_songs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_options(gen_songs PRIVATE ${DS_WARNING_OPTIONS})
