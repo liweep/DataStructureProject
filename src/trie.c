@@ -205,29 +205,60 @@ DsStatus trie_insert(Trie *trie, const char *key, Song *song)
     return song_list_push(&cur->songs, song);
 }
 
+/* 深度优先收集子树里的歌：先收当前节点 songs 里的，再对每个孩子递归。
+ * 每次 push 都检查返回值，出错把错误码原样往上传。 */
+static DsStatus collect_subtree(const TrieNode *node, SongList *out)
+{
+    int i;
+    const TrieNode *child;
+    DsStatus status;
+
+    for (i = 0; i < node->songs.count; ++i) {
+        status = song_list_push(out, node->songs.items[i]);
+        if (status != DS_OK) {
+            return status;
+        }
+    }
+    for (child = node->first_child; child != NULL; child = child->next_sibling) {
+        status = collect_subtree(child, out);
+        if (status != DS_OK) {
+            return status;
+        }
+    }
+    return DS_OK;
+}
+
 /* 函数作用：把名字开头是 prefix 的歌，全部放进 out。
  * 参数：trie —— 目标树；prefix —— 要搜的开头几个字；
  *       out —— 已经创建好的 SongList，结果往里放。
  * 返回：成功 DS_OK（一首都没搜到也是 DS_OK）；参数是 NULL 返回 DS_ERR_NULL；
  *       prefix 是空串返回 DS_ERR_INVALID_ARG；放进 out 时内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. 三个参数里有 NULL 返回 DS_ERR_NULL；prefix[0] 是 '\0' 返回 DS_ERR_INVALID_ARG。
- * 2. 从根节点开始，用 (unsigned char) 转一下，顺着 prefix 一个字符一个字符往下走。
- *    中途某个字符找不到孩子，说明没有一首歌是这个开头，直接返回 DS_OK，out 不动。
- * 3. 走完 prefix 后站着的那个节点，它自己和它下面所有分支就是全部匹配的歌。
- * 4. 递归函数你自己加一个（只在本文件用）沿着每个分支往下找：
- *    a) 先把当前节点 songs 里的歌一首首 song_list_push 进 out；
- *    b) 再对它的每个孩子递归进去（同样是先 first_child，再顺着 next_sibling 走）。
- * 5. 每次 push 都要看返回值，不是 DS_OK 就一路往上返回这个错误码。
- * 6. 重复的歌不用在这里处理，集成层用一个 visited 数组统一去重。
- * 写完把下面的占位 return 删掉。
+ * 说明：不去重，重复的歌由集成层用 visited 数组统一处理。
  */
 DsStatus trie_prefix_search(const Trie *trie, const char *prefix, SongList *out)
 {
-    (void)trie;
-    (void)prefix;
-    (void)out;
-    return DS_ERR_INVALID_ARG;
+    TrieNode *cur;
+    int i;
+
+    if (trie == NULL || prefix == NULL || out == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (prefix[0] == '\0') {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    /* 顺着 prefix 一个字符一个字符往下走 */
+    cur = trie->root;
+    for (i = 0; prefix[i] != '\0'; ++i) {
+        cur = find_child(cur, (unsigned char)prefix[i]);
+        if (cur == NULL) {
+            /* 路径不存在：没有歌是这个开头，也算查询成功，out 保持不动 */
+            return DS_OK;
+        }
+    }
+
+    /* 走完 prefix 后，这个节点和它下面所有分支就是全部匹配的歌 */
+    return collect_subtree(cur, out);
 }
 
 /* ==================================================================
