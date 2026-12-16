@@ -196,27 +196,86 @@ DsStatus heap_top_n(Song **songs, int count, int n, SortKey key, SongList *out)
     return DS_ERR_INVALID_ARG;
 }
 
+/* 全排序用的比较规则：字段值大的排前面；字段值相同时编号小的排前面。
+ * qsort 传进来的是「指向数组元素的指针」，数组元素本身是 Song *，
+ * 所以要先转成 Song * const *，再取一层 * 才拿到 Song *。
+ * 比较用的排序字段没法通过 qsort 传参，只能先存在这个文件作用域变量里。
+ */
+static SortKey g_full_sort_key = SORT_KEY_DURATION;
+
+static int full_sort_compare(const void *lhs, const void *rhs)
+{
+    const Song *a = *(const Song *const *)lhs;
+    const Song *b = *(const Song *const *)rhs;
+    int value_a;
+    int value_b;
+
+    if (g_full_sort_key == SORT_KEY_DURATION) {
+        value_a = a->duration_sec;
+        value_b = b->duration_sec;
+    } else {
+        value_a = a->release_date;
+        value_b = b->release_date;
+    }
+
+    if (value_a != value_b) {
+        /* qsort 要求升序返回负数，这里要降序，所以把符号反过来。 */
+        return (value_a > value_b) ? -1 : 1;
+    }
+    if (a->id != b->id) {
+        return (a->id < b->id) ? -1 : 1;
+    }
+    return 0;
+}
+
 /* 函数作用：把全部歌整体排一遍再取前 n 首，用来和 heap_top_n 的结果对照。
  * 参数：和 heap_top_n 完全一样。
  * 返回：和 heap_top_n 完全一样。
- * 写的时候按下面步骤：
- * 1. 参数检查同上：songs 或 out 是 NULL 返回 DS_ERR_NULL；n <= 0 返回 DS_ERR_INVALID_ARG。
- * 2. count 是 0 返回 DS_OK。
- * 3. malloc 一个临时数组，把 songs 里的地址全部复制进去（原来的数组不许改）。
- * 4. 用标准库的 qsort 排一遍。比较函数你自己加一个（只在本文件用），注意两件事：
- *    a) qsort 传进来的参数是「指向数组元素的指针」，而这个数组的元素是 Song *，
- *       所以要先把参数当成 Song * const * ，再取一层 * 才是 Song *；
- *    b) 排序结果按「字段值大的排前面」，字段值一样时让编号小的排前面。
- * 5. 取前 min(n, count) 首，一首首 song_list_push 进 out，失败就返回那个错误码。
- * 6. free 临时数组，返回 DS_OK。
- * 写完把下面的占位 return 删掉。
+ * 标注：【AI 可辅助】全排序基线，允许使用标准库 qsort；核心堆仍为手写。
+ * 实现说明：
+ *   1. 参数检查和 heap_top_n 保持一致；排序字段不合法按非法参数处理。
+ *   2. 先把地址复制到临时数组再排序，传进来的 songs 数组一个元素都不动。
+ *   3. 取前 min(n, count) 首依次 push 进 out，push 失败就把错误码原样返回。
  */
 DsStatus full_sort_top_n(Song **songs, int count, int n, SortKey key, SongList *out)
 {
-    (void)songs;
-    (void)count;
-    (void)n;
-    (void)key;
-    (void)out;
-    return DS_ERR_INVALID_ARG;
+    Song **temp;
+    DsStatus status = DS_OK;
+    int take;
+    int i;
+
+    if (songs == NULL || out == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (n <= 0) {
+        return DS_ERR_INVALID_ARG;
+    }
+    if (key != SORT_KEY_RELEASE_DATE && key != SORT_KEY_DURATION) {
+        return DS_ERR_INVALID_ARG;
+    }
+    if (count <= 0) {
+        return DS_OK;
+    }
+
+    temp = (Song **)malloc((size_t)count * sizeof(Song *));
+    if (temp == NULL) {
+        return DS_ERR_MEMORY;
+    }
+    for (i = 0; i < count; i++) {
+        temp[i] = songs[i];
+    }
+
+    g_full_sort_key = key;
+    qsort(temp, (size_t)count, sizeof(Song *), full_sort_compare);
+
+    take = (n < count) ? n : count;
+    for (i = 0; i < take; i++) {
+        status = song_list_push(out, temp[i]);
+        if (status != DS_OK) {
+            break;
+        }
+    }
+
+    free(temp);
+    return status;
 }
