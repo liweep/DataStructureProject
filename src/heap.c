@@ -268,37 +268,157 @@ Song *heap_pop(Heap *heap)
     return top;
 }
 
+/* 小顶堆里「谁更差」。前四步用的大顶堆比的是「谁更好」，
+ * 这里正好反过来：字段值小的更差；字段值一样时，编号大的更差
+ * （编号大的在最终排名里靠后，也就是更差）。
+ * 返回 1 表示 a 比 b 更差。
+ */
+static int min_heap_worse(const Song *a, const Song *b, SortKey key)
+{
+    int value_a = heap_song_value(a, key);
+    int value_b = heap_song_value(b, key);
+
+    if (value_a != value_b) {
+        return value_a < value_b;
+    }
+    return a->id > b->id;
+}
+
+/* 小顶堆上浮：新元素在 i，比父亲更差就往上换。 */
+static void min_heap_sift_up(Heap *heap, int i)
+{
+    while (i > 0) {
+        int parent = (i - 1) / 2;
+
+        if (!min_heap_worse(heap->items[i], heap->items[parent], heap->key)) {
+            break;
+        }
+        heap_swap(heap->items, i, parent);
+        i = parent;
+    }
+}
+
+/* 小顶堆下沉：从 i 往下，每次挑更差的那个孩子换上来。 */
+static void min_heap_sift_down(Heap *heap, int i)
+{
+    for (;;) {
+        int left = 2 * i + 1;
+        int right = 2 * i + 2;
+        int worse;
+
+        if (left >= heap->size) {
+            break;
+        }
+
+        worse = left;
+        if (right < heap->size
+            && min_heap_worse(heap->items[right], heap->items[left], heap->key)) {
+            worse = right;
+        }
+
+        if (!min_heap_worse(heap->items[worse], heap->items[i], heap->key)) {
+            break;
+        }
+        heap_swap(heap->items, i, worse);
+        i = worse;
+    }
+}
+
+/* 从小顶堆取出堆顶（也就是当前候选里最差的那首）。 */
+static Song *min_heap_pop(Heap *heap)
+{
+    Song *worst = heap->items[0];
+
+    heap->items[0] = heap->items[heap->size - 1];
+    heap->size--;
+    if (heap->size > 0) {
+        min_heap_sift_down(heap, 0);
+    }
+    return worst;
+}
+
 /* 函数作用：从 songs 里挑出最大的前 n 首，按从大到小放进 out。
  * 参数：songs —— 歌曲地址数组；count —— 数组里有几首；
  *       n —— 要取前几名；key —— 按哪个字段比大小；out —— 结果放这里。
  * 返回：成功 DS_OK；songs 或 out 是 NULL 返回 DS_ERR_NULL；
  *       n <= 0 返回 DS_ERR_INVALID_ARG；放进 out 时内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. 先检查参数：songs 或 out 是 NULL 返回 DS_ERR_NULL；n <= 0 返回 DS_ERR_INVALID_ARG。
- * 2. count 是 0 就直接返回 DS_OK，out 保持空着。
- * 3. 准备一个只装 n 首的小顶堆（比较规则和大顶堆正好相反：
- *    字段值小的算「更大」，堆顶是候选里最差的那首）。
- *    可以复用本文件的 Heap 结构，只是比较的时候反过来比；
- *    也可以自己另写一段小顶堆逻辑，两个办法都行。
- * 4. 把 songs 里每首看一遍：
- *    堆还没装满就直接放进去再往上调整；
- *    已经装满就比较一下，比堆顶大就把堆顶换成它，再往下调整。
- * 5. 全部看完，堆里剩下的就是前 n 名。一次次取堆顶，取出来的顺序是从小到大。
- *    out 要的顺序是从大到小，所以可以先把取出来的顺序放进 out，
- *    最后把 out->items 里前 out->count 个首尾对调一遍
- *    （out 的类型是 SongList，items 和 count 这两个字段在结构体里是公开的，可以直接用）。
- * 6. 每次 song_list_push 都要看返回值，不是 DS_OK 就把堆释放掉再返回这个错误码。
- * 7. 最后释放堆，返回 DS_OK。传进来的 songs 数组一首都不要动。
- * 写完把下面的占位 return 删掉。
+ * 实现说明（为什么用「小顶堆」取最大的前 n 个）：
+ *   我们只要前 n 名，没必要把所有歌整体排一遍。于是准备一个只装 n 首的小顶堆，
+ *   它的堆顶是这 n 个候选里「最差」的那首。
+ *   来一首新歌时，只要它比堆顶更好，就说明它比现有候选里最差的那首强，
+ *   把堆顶换成它、再往下调整一次就行；不比堆顶好就直接跳过。
+ *   全部看完以后，堆里剩下的正好是最大的 n 首，而且只占 n 个格子。
+ * 步骤：
+ *   1. 参数检查；count 为 0 直接返回 DS_OK。
+ *   2. 建一个容量为 min(n, count) 的堆，避免 n 比总数还大时申请多余空间。
+ *   3. 逐首处理：没装满就放进末尾再上浮；装满了就比较堆顶，更好才替换并下沉。
+ *   4. 依次弹出堆顶，弹出顺序是最差到最好，放进 out 后把这一段首尾对调，变成最好到最差。
+ *   5. 释放堆；传进来的 songs 数组一个元素都没动。
  */
 DsStatus heap_top_n(Song **songs, int count, int n, SortKey key, SongList *out)
 {
-    (void)songs;
-    (void)count;
-    (void)n;
-    (void)key;
-    (void)out;
-    return DS_ERR_INVALID_ARG;
+    Heap *heap;
+    DsStatus status = DS_OK;
+    int capacity;
+    int start;
+    int i;
+
+    if (songs == NULL || out == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (n <= 0) {
+        return DS_ERR_INVALID_ARG;
+    }
+    if (key != SORT_KEY_RELEASE_DATE && key != SORT_KEY_DURATION) {
+        return DS_ERR_INVALID_ARG;
+    }
+    if (count <= 0) {
+        return DS_OK;
+    }
+
+    capacity = (n < count) ? n : count;
+    heap = heap_create(capacity, key);
+    if (heap == NULL) {
+        return DS_ERR_MEMORY;
+    }
+
+    for (i = 0; i < count; i++) {
+        if (heap->size < heap->capacity) {
+            /* 还没装满，先塞进去，再把它挪到该在的位置。 */
+            heap->items[heap->size] = songs[i];
+            heap->size++;
+            min_heap_sift_up(heap, heap->size - 1);
+        } else if (heap_song_greater(songs[i], heap->items[0], key)) {
+            /* 装满了，只有比堆顶更好才值得换掉堆顶。 */
+            heap->items[0] = songs[i];
+            min_heap_sift_down(heap, 0);
+        }
+    }
+
+    /* 弹出顺序是最差到最好，先原样放进 out，稍后整段反过来。 */
+    start = out->count;
+    while (heap->size > 0) {
+        status = song_list_push(out, min_heap_pop(heap));
+        if (status != DS_OK) {
+            break;
+        }
+    }
+
+    heap_destroy(heap);
+
+    if (status != DS_OK) {
+        return status;
+    }
+
+    /* 把刚放进去的那一段首尾对调，变成从好到差。 */
+    for (i = 0; i < (out->count - start) / 2; i++) {
+        Song *temp = out->items[start + i];
+
+        out->items[start + i] = out->items[out->count - 1 - i];
+        out->items[out->count - 1 - i] = temp;
+    }
+
+    return DS_OK;
 }
 
 /* 全排序用的比较规则：字段值大的排前面；字段值相同时编号小的排前面。
