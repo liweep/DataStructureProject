@@ -1,86 +1,159 @@
 /*
  * 文件：history.c
- * 模块：播放历史栈（M6）
- * 标注：【手写框架】结构体已在本文件内定义，核心算法由本人补写
- * 说明：动态数组栈，元素为借用 Song *；栈顶为当前歌曲。
+ * 负责：M6（播放历史栈）
+ *
+ * 这个文件做什么：
+ *   记录「按时间先后播过哪些歌」，最上面那首就是当前正在播的，
+ *   支持「播一首就记一笔」「回到上一首」，也就是菜单 F7。
+ *
+ * 建议先写哪个函数：
+ *   history_create -> history_push（记一首）-> history_peek（看当前）
+ *   -> history_pop（回上一首）-> history_destroy。
  */
 #include "history.h"
 
 #include <stddef.h>
+#include <stdlib.h>
 
-/* 顺序栈：items[0..size-1]，栈顶在 items[size-1]。 */
+/* 顺序栈：真正存歌的是 items 数组，size 是已存几首，capacity 是数组能存几首。 */
 struct History {
     Song **items;
     int size;
     int capacity;
 };
 
+/* ==================================================================
+ * 一、数据怎么存
+ * ==================================================================
+ *
+ * 一句话：历史栈用数组当栈，items[0] 是最早播的，items[size-1] 是当前这首歌。
+ *
+ * 什么叫栈：只能在一头放、也在一头拿的结构，最后放进去的最先拿出来。
+ * 播放历史正好是这个样子：新播一首放最上面；想回到上一首，就把最上面那首拿掉。
+ *
+ *   items -> [ 歌1 ][ 歌2 ][ 歌3 ][ 空 ][ 空 ]
+ *               0      1      2      3      4
+ *
+ *   这里 size = 3：
+ *   栈顶是 items[2]，也就是当前正在播的歌；
+ *   上一首是 items[1]；最早那首是 items[0]。
+ *
+ * 三个动作，都记住「栈顶在 items[size-1]」这一句：
+ *   入栈（push）：放到 items[size]，然后 size 加 1。
+ *   出栈（pop）：先把 size 减 1，此时 size 正好是原来栈顶的下标，取走 items[size]。
+ *   看栈顶（peek）：只看 items[size-1]，不取走、不改 size。
+ *
+ * History 本体：
+ *   items:    歌曲地址数组（只保存地址，不负责释放）。
+ *   size:     现在栈里有几首，也等于当前歌曲的下标加 1。
+ *   capacity: 数组能存几首，存满了 push 会把容量扩大一倍。
+ */
+
+/* ==================================================================
+ * 二、创建和释放
+ * ==================================================================
+ */
+
+/* 函数作用：创建一个空的历史栈。
+ * 参数：无。
+ * 返回：成功返回新栈的地址；内存不够返回 NULL。
+ * 写的时候按下面步骤：
+ * 1. malloc 一个 History，失败返回 NULL。
+ * 2. 初始容量用 8，malloc 出 8 个 Song * 的数组。
+ * 3. 第 2 步失败要把刚才的 History 也 free 掉，再返回 NULL。
+ * 4. size 置 0、capacity 置 8，返回新栈的地址。
+ * 写完把下面的占位 return 删掉。
+ */
 History *history_create(void)
 {
-    /* TODO【手写】：
-     * 1. malloc 一个 History，失败返回 NULL。
-     * 2. 初始容量建议 8，malloc 出 Song ** 数组；失败则 free 句柄并返回 NULL。
-     * 3. size = 0、capacity = 初始容量，返回句柄。
-     * 骨架占位，完成后删除。
-     */
     return NULL;
 }
 
+/* 函数作用：把栈用过的内存全部释放掉。
+ * 参数：history —— 要释放的栈，可以是 NULL。
+ * 返回：无。
+ * 写的时候按下面步骤：
+ * 1. history 是 NULL 就直接返回。
+ * 2. free(history->items) 只放这个地址数组，里面的 Song 不要 free。
+ * 3. 再 free(history) 放栈本体。
+ * 写完把下面的空实现删掉。
+ */
 void history_destroy(History *history)
 {
-    /* TODO【手写】：
-     * 1. history 为 NULL 直接返回。
-     * 2. free(history->items) 只释放数组，不释放 Song。
-     * 3. free(history) 本体。
-     * 骨架占位，完成后删除。
-     */
     if (history == NULL) {
         return;
     }
-    /* 判空后仍无释放动作，属占位代码。 */
+    /* 这里还差：放掉 items 数组，再放栈本体。 */
 }
 
+/* ==================================================================
+ * 三、核心操作
+ * ==================================================================
+ */
+
+/* 函数作用：把一首歌压到栈顶，也就是「现在开始播这首」。
+ * 参数：history —— 目标栈；song —— 这首歌的地址。
+ * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；扩大数组失败返回 DS_ERR_MEMORY。
+ * 写的时候按下面步骤：
+ * 1. history 或 song 是 NULL，返回 DS_ERR_NULL。
+ * 2. 如果 size == capacity（已经存满），把容量扩大一倍：
+ *    用 realloc 扩 items，结果先存到临时变量，确认不是 NULL 再赋回去。
+ * 3. realloc 失败返回 DS_ERR_MEMORY，原来栈里的内容还能照常用。
+ * 4. 成功后把 items[size] = song，size 加 1，返回 DS_OK。
+ * 写完把下面的占位 return 删掉。
+ */
 DsStatus history_push(History *history, Song *song)
 {
-    /* TODO【手写】：
-     * 1. history 或 song 为 NULL 返回 DS_ERR_NULL。
-     * 2. size == capacity 时扩容（容量翻倍），realloc 失败返回 DS_ERR_MEMORY
-     *    且原栈内容保持可用。
-     * 3. items[size] = song，size++，返回 DS_OK。
-     * 骨架占位，完成后删除。
-     */
     (void)history;
     (void)song;
     return DS_ERR_INVALID_ARG;
 }
 
+/* 函数作用：把栈顶那首（当前歌曲）拿掉，用来「回到上一首」。
+ * 参数：history —— 目标栈；out_song —— 用来接住被弹出那首歌地址的地方。
+ * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；栈是空的返回 DS_ERR_EMPTY。
+ * 写的时候按下面步骤：
+ * 1. history 或 out_song 是 NULL，返回 DS_ERR_NULL。
+ * 2. size == 0 说明栈空，直接返回 DS_ERR_EMPTY，
+ *    并且不要动 *out_song（调用方可能拿它做别的判断，改了容易出错）。
+ * 3. size 先减 1，这样 size 正好变成原来栈顶的下标。
+ * 4. *out_song = items[size]（只保存地址，调用方不要 free）。
+ * 5. 返回 DS_OK。弹完 size 变成 0 就是空栈了，之后 history_peek 会返回 NULL。
+ * 写完把下面的占位 return 删掉。
+ */
 DsStatus history_pop(History *history, Song **out_song)
 {
-    /* TODO【手写】：
-     * 1. history 或 out_song 为 NULL 返回 DS_ERR_NULL。
-     * 2. size == 0 返回 DS_ERR_EMPTY，且不改动 *out_song。
-     * 3. size--，*out_song 取 items[size] 的值（借用指针，调用方不得释放）。
-     * 4. 弹出后 size 为 0 即空栈，history_peek 之后应返回 NULL。
-     * 5. 返回 DS_OK。
-     * 骨架占位，完成后删除。
-     */
     (void)history;
     (void)out_song;
     return DS_ERR_INVALID_ARG;
 }
 
+/* 函数作用：看一眼当前是哪首歌，但不把它拿掉。
+ * 参数：history —— 目标栈。
+ * 返回：当前歌曲的地址；栈空或 history 是 NULL 返回 NULL。
+ * 写的时候按下面步骤：
+ * 1. history 是 NULL 或 size == 0，返回 NULL。
+ * 2. 返回 items[size-1]。
+ * 3. 千万不要改 size，这是 peek 和 pop 唯一的区别。
+ * 写完把下面的占位 return 删掉。
+ */
 Song *history_peek(const History *history)
 {
-    /* TODO【手写】：
-     * 1. history 为 NULL 或 size == 0 返回 NULL。
-     * 2. 返回 items[size-1]（借用指针，不弹出）。
-     * 骨架占位，完成后删除。
-     */
     (void)history;
     return NULL;
 }
 
-/* 简单判定：空句柄视为空。 */
+/* ==================================================================
+ * 四、查询/统计
+ * ==================================================================
+ */
+
+/* 函数作用：判断栈是不是空的（已经写好，不用改）。
+ * 参数：history —— 目标栈，可以是 NULL。
+ * 返回：空栈或 history 是 NULL 时返回 true，否则 false。
+ * 写的时候按下面步骤：
+ * 1. 这个函数已经写好，不需要你修改。
+ */
 bool history_is_empty(const History *history)
 {
     if (history == NULL) {
@@ -89,7 +162,12 @@ bool history_is_empty(const History *history)
     return history->size == 0;
 }
 
-/* 简单取值：空句柄返回 0。 */
+/* 函数作用：取栈里一共记了几首（已经写好，不用改）。
+ * 参数：history —— 目标栈，可以是 NULL。
+ * 返回：歌曲数量；history 是 NULL 时返回 0。
+ * 写的时候按下面步骤：
+ * 1. 这个函数已经写好，不需要你修改。
+ */
 int history_size(const History *history)
 {
     if (history == NULL) {

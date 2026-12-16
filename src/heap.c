@@ -1,18 +1,26 @@
 /*
  * 文件：heap.c
- * 模块：二叉堆与 Top-N（M4）
- * 标注：【手写框架】结构体已在本文件内定义，核心算法由本人补写
- * 说明：核心堆与 heap_top_n 手写；full_sort_top_n 可用标准库 qsort。
+ * 负责：M4（二叉堆与 Top-N）
+ *
+ * 这个文件做什么：
+ *   用一个数组维护一棵完全二叉树，随时能快速拿出「最大」的那首歌；
+ *   再用小顶堆实现「排行榜取前 N 名」，也就是菜单 F5。
+ *
+ * 建议先写哪个函数：
+ *   heap_create（建空堆）-> heap_push（往上调整）-> heap_pop（往下调整）
+ *   -> heap_top_n（前 N 名）-> full_sort_top_n（另一份实现，用来对照）
+ *   -> heap_destroy（释放）。
  */
 #include "heap.h"
 
 #include <stddef.h>
+#include <stdlib.h>
 
 /*
- * 本文件默认实现大顶堆：items 是一维数组，i 的孩子为 2*i+1 与 2*i+2。
- * 「大」按 key 指定的字段值判定，并列时 song->id 小的更「大」。
- * heap_top_n 需要维护容量为 N 的小顶堆，可复用本结构但使用相反比较，
- * 或在函数内部另写一份局部小顶堆逻辑。
+ * 本文件默认是大顶堆：items 是一维数组。
+ * 下标 i 的左孩子是 2*i+1，右孩子是 2*i+2，父亲是 (i-1)/2。
+ * 「大」按 key 指定的字段判断，字段值相同时 song->id 小的更「大」。
+ * heap_top_n 需要用相反的比较规则维护一个小顶堆。
  */
 struct Heap {
     Song **items;
@@ -21,75 +29,165 @@ struct Heap {
     SortKey key;
 };
 
+/* ==================================================================
+ * 一、数据怎么存
+ * ==================================================================
+ *
+ * 一句话：堆用数组存完全二叉树；下标 i 的左孩子 2*i+1、右孩子 2*i+2、
+ *         父亲 (i-1)/2；大顶堆里父亲不小于孩子。
+ *
+ * 「完全二叉树」的意思是：除了最后一层，上面每层都排满，
+ * 最后一层从左往右挨着放。正因为排得这么整齐，才可以不用指针，
+ * 直接用一个数组装下来：
+ *
+ *   数组 [50, 30, 40, 10, 20]
+ *   下标    0   1   2   3   4
+ *
+ *   画成树就是：
+ *            50(0)
+ *           /     \
+ *        30(1)   40(2)
+ *         /  \
+ *     10(3)  20(4)
+ *
+ *   50 是堆顶，就是数组下标 0 的那格。0 号的两个孩子是 1、2 号；
+ *   1 号的两个孩子是 3、4 号。反过来算父亲：4 号节点的父亲是 (4-1)/2 = 1 号。
+ *
+ * 「大顶堆」的意思是：每个父亲都大于等于它的两个孩子。
+ * 这样一来，数组下标 0 的位置永远是整堆最大的那首歌，取最大值不用慢慢找。
+ *
+ * 两首歌谁更「大」（先比字段值再比编号）：
+ *   先比排序字段（release_date 或 duration_sec），值大的算更大；
+ *   字段值一样时，song->id 小的算更大。
+ *   加第二条是为了同分的歌排名稳定，不会这次排第 3、下次排第 4。
+ *
+ * Heap 本体：
+ *   items:    歌曲地址数组，长度是 capacity（只保存地址，不负责释放）。
+ *   size:     现在堆里有几首歌。
+ *   capacity: 数组最多能装几首。装满了 heap_push 就返回 DS_ERR_FULL，这个堆不会自动扩大。
+ *   key:      这棵堆按哪个字段比大小。
+ *
+ * 为什么 Top-N 要用小顶堆：
+ *   要的是最大的前 N 个，却反过来维护一个「顶点是这 N 个候选里最小的那个」的小顶堆。
+ *   来一首新歌，只要它比堆顶大，就说明它比现有候选里最差的那首强，
+ *   把堆顶换掉、再往下调整一次就行。
+ *   全部看完以后，堆里剩下的正好是最大的 N 首。
+ *   好处是不用把所有歌整体排一遍，只要一个能装 N 首的小数组。
+ */
+
+/* ==================================================================
+ * 二、创建和释放
+ * ==================================================================
+ */
+
+/* 函数作用：创建一棵空的堆，定好容量和排序字段。
+ * 参数：capacity —— 最多能装几首歌，必须大于 0；
+ *       key —— 按哪个字段比大小，只能是 SORT_KEY_RELEASE_DATE 或 SORT_KEY_DURATION。
+ * 返回：成功返回新堆的地址；参数不合法或内存不够返回 NULL。
+ * 写的时候按下面步骤：
+ * 1. capacity <= 0 返回 NULL。
+ * 2. key 不是那两个合法值之一，也返回 NULL。
+ * 3. 用 malloc 申请 capacity 个 Song * 的数组。
+ * 4. 申请失败返回 NULL；成功就把 size 置 0，返回新堆的地址。
+ * 写完把下面的占位 return 删掉。
+ */
 Heap *heap_create(int capacity, SortKey key)
 {
-    /* TODO【手写】：
-     * 1. capacity <= 0 返回 NULL。
-     * 2. key 只允许 SORT_KEY_RELEASE_DATE / SORT_KEY_DURATION，否则返回 NULL。
-     * 3. malloc/calloc 出 capacity 个 Song * 的数组。
-     * 4. 分配失败返回 NULL；成功则 size = 0，返回句柄。
-     * 骨架占位，完成后删除。
-     */
     (void)capacity;
     (void)key;
     return NULL;
 }
 
+/* 函数作用：把堆用过的内存全部释放掉。
+ * 参数：heap —— 要释放的堆，可以是 NULL。
+ * 返回：无。
+ * 写的时候按下面步骤：
+ * 1. heap 是 NULL 就直接返回。
+ * 2. free(heap->items) 只放这个地址数组，里面的 Song 不要 free。
+ * 3. 再 free(heap) 放堆本体。
+ * 写完把下面的空实现删掉。
+ */
 void heap_destroy(Heap *heap)
 {
-    /* TODO【手写】：
-     * 1. heap 为 NULL 直接返回。
-     * 2. free(heap->items) 只释放指针数组，不释放 Song。
-     * 3. free(heap) 本体。
-     * 骨架占位，完成后删除。
-     */
     if (heap == NULL) {
         return;
     }
-    /* 判空后仍无释放动作，属占位代码。 */
+    /* 这里还差：放掉 items 数组，再放堆本体。 */
 }
 
+/* ==================================================================
+ * 三、核心操作
+ * ==================================================================
+ */
+
+/* 函数作用：往堆里放一首歌，并把它挪到合适的位置，这个动作叫「往上调整」。
+ * 参数：heap —— 目标堆；song —— 要放进去的歌曲地址。
+ * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；堆已经装满返回 DS_ERR_FULL。
+ * 写的时候按下面步骤：
+ * 1. heap 或 song 是 NULL，返回 DS_ERR_NULL。
+ * 2. size == capacity 说明数组满了，返回 DS_ERR_FULL。
+ * 3. 把 song 放进去：items[size] = song，然后 size 加 1。
+ * 4. 往上调整。新歌现在在 i = size-1 这个位置，一直做下面三件事：
+ *    a) i 已经是 0（到堆顶了）就停；
+ *    b) 算出父亲下标 p = (i - 1) / 2；
+ *    c) 按「先比字段值再比编号」比一下：新歌比父亲更大就交换两者，再让 i = p 继续往上比；
+ *       不比父亲大就停，说明位置已经合适。
+ * 5. 返回 DS_OK。
+ * 写完把下面的占位 return 删掉。
+ */
 DsStatus heap_push(Heap *heap, Song *song)
 {
-    /* TODO【手写】：
-     * 1. heap 或 song 为 NULL 返回 DS_ERR_NULL。
-     * 2. size == capacity 返回 DS_ERR_FULL（固定容量小顶/大顶堆不做扩容）。
-     * 3. items[size] = song，size++，然后上浮（sift-up）：
-     *    与父节点比较，比父节点更「大」就交换，直到根或满足堆序。
-     * 4. 比较规则见本文件开头注释：先比字段值，相等比 song->id。
-     * 5. 返回 DS_OK。
-     * 骨架占位，完成后删除。
-     */
     (void)heap;
     (void)song;
     return DS_ERR_INVALID_ARG;
 }
 
+/* 函数作用：把堆顶（最大的那首）拿出来，再把剩下的重新整理成堆，这个动作叫「往下调整」。
+ * 参数：heap —— 目标堆。
+ * 返回：拿出那首歌的地址（只保存地址，调用方不要 free）；
+ *       堆是空的或者 heap 是 NULL 返回 NULL。
+ * 写的时候按下面步骤：
+ * 1. heap 是 NULL 或 size == 0，返回 NULL。
+ * 2. 先把 items[0] 记到一个临时变量 top，最后要返回它。
+ * 3. 把最后一首 items[size-1] 搬到 items[0]，size 减 1。
+ * 4. 往下调整。从 i = 0 开始，一直做下面三件事：
+ *    a) 算出左孩子 2*i+1、右孩子 2*i+2；
+ *    b) 在孩子里挑出更大的那个，注意下标不能超过 size-1；一个孩子都没有就停；
+ *    c) 这个孩子比 items[i] 更大就交换，i 换成孩子的下标继续往下比；否则停。
+ * 5. 返回 top。
+ * 写完把下面的占位 return 删掉。
+ */
 Song *heap_pop(Heap *heap)
 {
-    /* TODO【手写】：
-     * 1. heap 为 NULL 或 size == 0 返回 NULL。
-     * 2. 暂存 items[0] 作为返回值。
-     * 3. 把 items[size-1] 搬到堆顶，size--，再下沉（sift-down）修复堆序。
-     * 4. 返回暂存的 Song *（借用指针，调用方不得释放）。
-     * 骨架占位，完成后删除。
-     */
     (void)heap;
     return NULL;
 }
 
+/* 函数作用：从 songs 里挑出最大的前 n 首，按从大到小放进 out。
+ * 参数：songs —— 歌曲地址数组；count —— 数组里有几首；
+ *       n —— 要取前几名；key —— 按哪个字段比大小；out —— 结果放这里。
+ * 返回：成功 DS_OK；songs 或 out 是 NULL 返回 DS_ERR_NULL；
+ *       n <= 0 返回 DS_ERR_INVALID_ARG；放进 out 时内存不够返回 DS_ERR_MEMORY。
+ * 写的时候按下面步骤：
+ * 1. 先检查参数：songs 或 out 是 NULL 返回 DS_ERR_NULL；n <= 0 返回 DS_ERR_INVALID_ARG。
+ * 2. count 是 0 就直接返回 DS_OK，out 保持空着。
+ * 3. 准备一个只装 n 首的小顶堆（比较规则和大顶堆正好相反：
+ *    字段值小的算「更大」，堆顶是候选里最差的那首）。
+ *    可以复用本文件的 Heap 结构，只是比较的时候反过来比；
+ *    也可以自己另写一段小顶堆逻辑，两个办法都行。
+ * 4. 把 songs 里每首看一遍：
+ *    堆还没装满就直接放进去再往上调整；
+ *    已经装满就比较一下，比堆顶大就把堆顶换成它，再往下调整。
+ * 5. 全部看完，堆里剩下的就是前 n 名。一次次取堆顶，取出来的顺序是从小到大。
+ *    out 要的顺序是从大到小，所以可以先把取出来的顺序放进 out，
+ *    最后把 out->items 里前 out->count 个首尾对调一遍
+ *    （out 的类型是 SongList，items 和 count 这两个字段在结构体里是公开的，可以直接用）。
+ * 6. 每次 song_list_push 都要看返回值，不是 DS_OK 就把堆释放掉再返回这个错误码。
+ * 7. 最后释放堆，返回 DS_OK。传进来的 songs 数组一首都不要动。
+ * 写完把下面的占位 return 删掉。
+ */
 DsStatus heap_top_n(Song **songs, int count, int n, SortKey key, SongList *out)
 {
-    /* TODO【手写】：
-     * 1. songs 或 out 为 NULL 返回 DS_ERR_NULL；n <= 0 返回 DS_ERR_INVALID_ARG。
-     * 2. count == 0 返回 DS_OK，out 保持为空。
-     * 3. 只保留前 N：建容量为 n 的小顶堆（可复用本文件结构但用相反比较，
-     *    或另写局部小顶堆），遍历 songs 只把「更大」的留下，
-     *    最后逐个 pop 得到降序结果（这样 n < count 时空间为 O(n)）。
-     * 4. 输出时 song_list_push(out, song)，push 失败向上传递错误码。
-     * 5. 不修改传入的 songs 数组；结束时释放堆。
-     * 骨架占位，完成后删除。
-     */
     (void)songs;
     (void)count;
     (void)n;
@@ -98,18 +196,23 @@ DsStatus heap_top_n(Song **songs, int count, int n, SortKey key, SongList *out)
     return DS_ERR_INVALID_ARG;
 }
 
+/* 函数作用：把全部歌整体排一遍再取前 n 首，用来和 heap_top_n 的结果对照。
+ * 参数：和 heap_top_n 完全一样。
+ * 返回：和 heap_top_n 完全一样。
+ * 写的时候按下面步骤：
+ * 1. 参数检查同上：songs 或 out 是 NULL 返回 DS_ERR_NULL；n <= 0 返回 DS_ERR_INVALID_ARG。
+ * 2. count 是 0 返回 DS_OK。
+ * 3. malloc 一个临时数组，把 songs 里的地址全部复制进去（原来的数组不许改）。
+ * 4. 用标准库的 qsort 排一遍。比较函数你自己加一个（只在本文件用），注意两件事：
+ *    a) qsort 传进来的参数是「指向数组元素的指针」，而这个数组的元素是 Song *，
+ *       所以要先把参数当成 Song * const * ，再取一层 * 才是 Song *；
+ *    b) 排序结果按「字段值大的排前面」，字段值一样时让编号小的排前面。
+ * 5. 取前 min(n, count) 首，一首首 song_list_push 进 out，失败就返回那个错误码。
+ * 6. free 临时数组，返回 DS_OK。
+ * 写完把下面的占位 return 删掉。
+ */
 DsStatus full_sort_top_n(Song **songs, int count, int n, SortKey key, SongList *out)
 {
-    /* TODO【手写】：
-     * 1. 参数判空同上：songs/out 为 NULL 返回 DS_ERR_NULL，
-     *    n <= 0 返回 DS_ERR_INVALID_ARG。
-     * 2. count == 0 返回 DS_OK。
-     * 3. 复制一份指针数组（不修改入参），用标准库 qsort 全排序，
-     *    比较函数按 key 字段降序、并列按 song->id 升序。
-     * 4. 取前 min(n, count) 个 song_list_push 进 out，失败向上传递错误码。
-     * 5. 释放临时数组，返回 DS_OK。
-     * 骨架占位，完成后删除。
-     */
     (void)songs;
     (void)count;
     (void)n;
