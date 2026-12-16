@@ -144,13 +144,15 @@ static void test_hash_find_hit_miss(void)
 }
 
 /*
- * 删除位置用例：按接口约定新节点挂在桶链表头部，
- * 依次插入 501、502、503 后，桶内顺序为 503 -> 502 -> 501。
- * initial_capacity 取 1，保证三首歌落在同一条链表上。
+ * 删除位置用例：按接口约定新节点挂在桶链表头部。
+ * initial_capacity 取 1，插入三条时容量会按 0.75 阈值依次扩到 3、7；
+ * 编号 1、32、78 的混合哈希值对 3 和 7 取模均相同，因此始终同桶。
+ * 依次插入后桶内顺序为 78 -> 32 -> 1。
  */
 static void check_remove_position(int removed_id, const int *remaining_ids,
                                   const char *label)
 {
+    const int ids[3] = {1, 32, 78};
     Song songs[3];
     HashTable *table;
     int i;
@@ -158,7 +160,7 @@ static void check_remove_position(int removed_id, const int *remaining_ids,
     printf("---- %s ----\n", label);
 
     for (i = 0; i < 3; ++i) {
-        make_song(&songs[i], 501 + i, i);
+        make_song(&songs[i], ids[i], i);
     }
     table = hash_create(1);
 
@@ -190,27 +192,27 @@ static void check_remove_position(int removed_id, const int *remaining_ids,
 static void test_hash_remove_head(void)
 {
     int remaining[2];
-    remaining[0] = 502;
-    remaining[1] = 501;
-    check_remove_position(503, remaining, "hash_remove_head");
+    remaining[0] = 32;
+    remaining[1] = 1;
+    check_remove_position(78, remaining, "hash_remove_head");
 }
 
 /* hash_remove_middle：删除桶内中间节点，前后节点仍可查。 */
 static void test_hash_remove_middle(void)
 {
     int remaining[2];
-    remaining[0] = 503;
-    remaining[1] = 501;
-    check_remove_position(502, remaining, "hash_remove_middle");
+    remaining[0] = 78;
+    remaining[1] = 1;
+    check_remove_position(32, remaining, "hash_remove_middle");
 }
 
 /* hash_remove_tail：删除桶内尾节点，前驱链不应残留野指针。 */
 static void test_hash_remove_tail(void)
 {
     int remaining[2];
-    remaining[0] = 503;
-    remaining[1] = 502;
-    check_remove_position(501, remaining, "hash_remove_tail");
+    remaining[0] = 78;
+    remaining[1] = 32;
+    check_remove_position(1, remaining, "hash_remove_tail");
 }
 
 /* hash_remove_missing：删除不存在的编号返回 DS_ERR_NOT_FOUND，规模不变。 */

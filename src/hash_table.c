@@ -12,6 +12,7 @@
  */
 #include "hash_table.h"
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -133,34 +134,137 @@ void hash_destroy(HashTable *table)
     free(table);
 }
 
+/* 判断 n 是否为质数；n <= 1 返回 0。 */
+static int is_prime(int n)
+{
+    int d;
+
+    if (n <= 1) {
+        return 0;
+    }
+    if (n == 2) {
+        return 1;
+    }
+    if (n % 2 == 0) {
+        return 0;
+    }
+    for (d = 3; (long long)d * d <= n; d += 2) {
+        if (n % d == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* 返回不小于 n 的最小质数；超出 int 范围返回 0。 */
+static int next_prime(int n)
+{
+    long long candidate = n;
+
+    if (candidate <= 2) {
+        return 2;
+    }
+    if ((candidate & 1LL) == 0) {
+        ++candidate;
+    }
+    while (candidate <= INT_MAX) {
+        if (is_prime((int)candidate)) {
+            return (int)candidate;
+        }
+        candidate += 2;
+    }
+    return 0;
+}
+
+/* 扩容并再散列：新桶数取原容量翻倍后向上的质数。
+ * 先申请新桶数组再迁移；失败时直接返回，旧表完全不变。
+ */
+static DsStatus hash_resize(HashTable *table)
+{
+    long long target = (long long)table->capacity * 2 + 1;
+    HashNode **new_buckets;
+    int new_capacity;
+    int i;
+
+    if (target > INT_MAX) {
+        target = INT_MAX;
+    }
+    new_capacity = next_prime((int)target);
+    if (new_capacity <= table->capacity) {
+        return DS_ERR_MEMORY;
+    }
+
+    new_buckets = calloc((size_t)new_capacity, sizeof(*new_buckets));
+    if (new_buckets == NULL) {
+        return DS_ERR_MEMORY;
+    }
+
+    for (i = 0; i < table->capacity; ++i) {
+        HashNode *node = table->buckets[i];
+        while (node != NULL) {
+            HashNode *next = node->next;
+            int idx = hash_index(node->song->id, new_capacity);
+            node->next = new_buckets[idx];
+            new_buckets[idx] = node;
+            node = next;
+        }
+    }
+
+    free(table->buckets);
+    table->buckets = new_buckets;
+    table->capacity = new_capacity;
+    return DS_OK;
+}
+
 /* ==================================================================
  * 三、核心操作
  * ==================================================================
  */
 
-/* 函数作用：把一首歌放进它该去的那个格子。
- * 参数：table —— 目标表；song —— 要放的歌曲地址。
- * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；
- *       这个编号已经存过返回 DS_ERR_DUPLICATE（原记录不动）；内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. table 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. 算格子下标 idx = song->id % table->capacity。
- *    （id 都是正数，余数也是正的；万一算出负数，就加上 capacity 修正一下。）
- * 3. 先顺着 buckets[idx] 这条链表走一遍，看有没有 song->id 相同的节点。
- *    有就返回 DS_ERR_DUPLICATE，什么都不改。
- * 4. malloc 一个 HashNode：song 存进去，next 指向这个桶原来的第一个节点，
- *    再把 buckets[idx] 改成指向这个新节点。插在最前面最省事，不用走到链尾。
- * 5. size 加 1，返回 DS_OK；malloc 失败返回 DS_ERR_MEMORY。
- * 6. （可选加分，最后再做）如果 size 已经大于 capacity（平均每条链表超过一个节点），
- *    就扩大：申请一个更大的 buckets，把每首歌按新的格子数重新算位置放一遍，
- *    再释放旧的 buckets、更新 capacity。这一步不影响前面几步的正确性。
- * 写完把下面的占位 return 删掉。
+/* 插入歌曲：先校验参数与重复编号，再分配节点；若插入后装载因子超过 0.75，
+ * 先扩容再挂链。任何内存失败都释放已分配资源，旧表数据保持可用。
  */
 DsStatus hash_insert(HashTable *table, Song *song)
 {
-    (void)table;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    HashNode *node;
+    HashNode *cur;
+    int idx;
+
+    if (table == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (song->id <= 0) {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    idx = hash_index(song->id, table->capacity);
+    for (cur = table->buckets[idx]; cur != NULL; cur = cur->next) {
+        if (cur->song->id == song->id) {
+            return DS_ERR_DUPLICATE;
+        }
+    }
+
+    node = malloc(sizeof(*node));
+    if (node == NULL) {
+        return DS_ERR_MEMORY;
+    }
+    node->song = song;
+    node->next = NULL;
+
+    /* 阈值 0.75 等价于 (size+1)/capacity > 3/4，用整数比较避免浮点。 */
+    if (((long long)table->size + 1) * 4 > (long long)table->capacity * 3) {
+        if (hash_resize(table) != DS_OK) {
+            free(node);
+            return DS_ERR_MEMORY;
+        }
+    }
+
+    /* 扩容后桶数已变，必须重新计算下标再头插。 */
+    idx = hash_index(song->id, table->capacity);
+    node->next = table->buckets[idx];
+    table->buckets[idx] = node;
+    ++table->size;
+    return DS_OK;
 }
 
 /* 函数作用：按编号找一首歌。
