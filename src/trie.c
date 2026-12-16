@@ -1,3 +1,4 @@
+// 【本人自研实现，禁止调包】负责人：王傲寒 学号：036254101
 /*
  * 文件：trie.c
  * 负责：M3（Trie 前缀检索）
@@ -69,42 +70,75 @@ struct Trie {
  * ==================================================================
  */
 
+/* 新建一个字符节点：ch 填好，两个指针先置 NULL，songs 初始化成空列表。
+ * 任何一步失败都返回 NULL，不留下半成品。 */
+static TrieNode *new_node(unsigned char ch)
+{
+    TrieNode *node = (TrieNode *)malloc(sizeof(TrieNode));
+
+    if (node == NULL) {
+        return NULL;
+    }
+    node->ch = ch;
+    node->first_child = NULL;
+    node->next_sibling = NULL;
+    if (song_list_init(&node->songs) != DS_OK) {
+        free(node);
+        return NULL;
+    }
+    return node;
+}
+
+/* 释放一棵子树（node 可以是 NULL）：先把每个孩子子树放完，再放节点上的
+ * songs 数组，最后 free 节点本身。每首歌的 Song 本体不归这里管，不能 free。 */
+static void free_node(TrieNode *node)
+{
+    TrieNode *child;
+
+    if (node == NULL) {
+        return;
+    }
+    child = node->first_child;
+    while (child != NULL) {
+        TrieNode *next = child->next_sibling;   /* 先记下兄弟，child 递归后就被 free 了 */
+        free_node(child);
+        child = next;
+    }
+    song_list_free(&node->songs);
+    free(node);
+}
+
 /* 函数作用：创建一棵只有根节点的空 Trie。
  * 参数：无。
  * 返回：成功返回新树的地址；内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. malloc 一个 Trie，失败返回 NULL。
- * 2. malloc 一个根节点：ch 存 '\0'，first_child 和 next_sibling 都置 NULL。
- * 3. 对根节点的 songs 调一次 song_list_init（这里一开始是空的）。
- * 4. 第 3 步失败要把根节点和 Trie 都 free 掉，再返回 NULL。
- * 5. node_count 置 1（根节点也算一个），返回新树的地址。
- * 写完把下面的占位 return 删掉。
  */
 Trie *trie_create(void)
 {
-    return NULL;
+    Trie *trie = (Trie *)malloc(sizeof(Trie));
+
+    if (trie == NULL) {
+        return NULL;
+    }
+    trie->root = new_node('\0');   /* 根节点不对应任何字符 */
+    if (trie->root == NULL) {
+        free(trie);
+        return NULL;
+    }
+    trie->node_count = 1;          /* 根节点也算一个节点 */
+    return trie;
 }
 
 /* 函数作用：把整棵树连同所有节点都释放掉。
  * 参数：trie —— 要释放的树，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. trie 是 NULL 就直接返回。
- * 2. 递归函数你自己加一个（只在本文件用，别留成没人调用的空函数）来放节点，思路是：
- *    a) 先把这个节点下面每一棵子树都放干净：
- *       从 first_child 开始，顺着 next_sibling 一个个往后走，每个都递归进去，一个不漏；
- *    b) 孩子都放完了，先 song_list_free(&node->songs)（只放数组，不放 Song），
- *       再 free 这个节点。
- * 3. 节点里的 Song 不要 free，这里只放节点和节点上的列表。
- * 4. 根节点也这样放完，最后 free(trie)。
- * 写完把下面的空实现删掉。
  */
 void trie_destroy(Trie *trie)
 {
     if (trie == NULL) {
         return;
     }
-    /* 这里还差：从根节点开始递归放掉所有节点，再放树本体。 */
+    free_node(trie->root);
+    free(trie);
 }
 
 /* ==================================================================
@@ -112,30 +146,86 @@ void trie_destroy(Trie *trie)
  * ==================================================================
  */
 
+/* 在 node 的孩子链里找字符为 ch 的孩子；找不到返回 NULL。 */
+static TrieNode *find_child(TrieNode *node, unsigned char ch)
+{
+    TrieNode *child = node->first_child;
+
+    while (child != NULL) {
+        if (child->ch == ch) {
+            return child;
+        }
+        child = child->next_sibling;
+    }
+    return NULL;
+}
+
 /* 函数作用：把一个名字（歌名或歌手）逐字符挂到树上，并在最后一个字符的节点上记下这首歌。
  * 参数：trie —— 目标树；key —— 名字字符串；song —— 这首歌的地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；key 是空串返回 DS_ERR_INVALID_ARG；
  *       内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. trie、key、song 里有 NULL 就返回 DS_ERR_NULL；key[0] 是 '\0' 返回 DS_ERR_INVALID_ARG。
- * 2. 准备一个 cur 指针从 trie->root 开始，再准备一个下标 i = 0。
- * 3. 对 key 里的每个字符重复下面两步：
- *    a) 比较时用 (unsigned char)key[i] 转一下，避免中文字符被当成负数。
- *    b) 在 cur 的孩子链里找这个字符：
- *       找到就把 cur 挪过去；
- *       没找到就 malloc 一个新节点（ch 存这个字符、两个指针置 NULL、
- *       先对它调 song_list_init），把它接进孩子链，node_count 加 1，再挪过去。
- * 4. 名字走完以后 cur 就是最后那个节点。先顺着它的 songs 查一遍，
- *    已经记过这首歌就别再放第二遍。
- * 5. 没有重复就 song_list_push(&cur->songs, song)，push 返回什么就返回什么。
- * 写完把下面的占位 return 删掉。
+ * 说明：节点分配失败时已建路径都是完整节点，下次插入可补齐；同一首歌重复插入保持幂等。
  */
 DsStatus trie_insert(Trie *trie, const char *key, Song *song)
 {
-    (void)trie;
-    (void)key;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    TrieNode *cur;
+    int i;
+
+    if (trie == NULL || key == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (key[0] == '\0') {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    cur = trie->root;
+    for (i = 0; key[i] != '\0'; ++i) {
+        unsigned char ch = (unsigned char)key[i];
+        TrieNode *child = find_child(cur, ch);
+
+        if (child == NULL) {
+            /* 这个字符还没有孩子：建一个新节点挂到孩子链最前面 */
+            child = new_node(ch);
+            if (child == NULL) {
+                return DS_ERR_MEMORY;
+            }
+            child->next_sibling = cur->first_child;
+            cur->first_child = child;
+            trie->node_count++;
+        }
+        cur = child;
+    }
+
+    /* 名字走完，cur 就是最后一个字符的节点；已经记过这首歌就不再放第二遍 */
+    for (i = 0; i < cur->songs.count; ++i) {
+        if (cur->songs.items[i] == song) {
+            return DS_OK;
+        }
+    }
+    return song_list_push(&cur->songs, song);
+}
+
+/* 深度优先收集子树里的歌：先收当前节点 songs 里的，再对每个孩子递归。
+ * 每次 push 都检查返回值，出错把错误码原样往上传。 */
+static DsStatus collect_subtree(const TrieNode *node, SongList *out)
+{
+    int i;
+    const TrieNode *child;
+    DsStatus status;
+
+    for (i = 0; i < node->songs.count; ++i) {
+        status = song_list_push(out, node->songs.items[i]);
+        if (status != DS_OK) {
+            return status;
+        }
+    }
+    for (child = node->first_child; child != NULL; child = child->next_sibling) {
+        status = collect_subtree(child, out);
+        if (status != DS_OK) {
+            return status;
+        }
+    }
+    return DS_OK;
 }
 
 /* 函数作用：把名字开头是 prefix 的歌，全部放进 out。
@@ -143,24 +233,32 @@ DsStatus trie_insert(Trie *trie, const char *key, Song *song)
  *       out —— 已经创建好的 SongList，结果往里放。
  * 返回：成功 DS_OK（一首都没搜到也是 DS_OK）；参数是 NULL 返回 DS_ERR_NULL；
  *       prefix 是空串返回 DS_ERR_INVALID_ARG；放进 out 时内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. 三个参数里有 NULL 返回 DS_ERR_NULL；prefix[0] 是 '\0' 返回 DS_ERR_INVALID_ARG。
- * 2. 从根节点开始，用 (unsigned char) 转一下，顺着 prefix 一个字符一个字符往下走。
- *    中途某个字符找不到孩子，说明没有一首歌是这个开头，直接返回 DS_OK，out 不动。
- * 3. 走完 prefix 后站着的那个节点，它自己和它下面所有分支就是全部匹配的歌。
- * 4. 递归函数你自己加一个（只在本文件用）沿着每个分支往下找：
- *    a) 先把当前节点 songs 里的歌一首首 song_list_push 进 out；
- *    b) 再对它的每个孩子递归进去（同样是先 first_child，再顺着 next_sibling 走）。
- * 5. 每次 push 都要看返回值，不是 DS_OK 就一路往上返回这个错误码。
- * 6. 重复的歌不用在这里处理，集成层用一个 visited 数组统一去重。
- * 写完把下面的占位 return 删掉。
+ * 说明：不去重，重复的歌由集成层用 visited 数组统一处理。
  */
 DsStatus trie_prefix_search(const Trie *trie, const char *prefix, SongList *out)
 {
-    (void)trie;
-    (void)prefix;
-    (void)out;
-    return DS_ERR_INVALID_ARG;
+    TrieNode *cur;
+    int i;
+
+    if (trie == NULL || prefix == NULL || out == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (prefix[0] == '\0') {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    /* 顺着 prefix 一个字符一个字符往下走 */
+    cur = trie->root;
+    for (i = 0; prefix[i] != '\0'; ++i) {
+        cur = find_child(cur, (unsigned char)prefix[i]);
+        if (cur == NULL) {
+            /* 路径不存在：没有歌是这个开头，也算查询成功，out 保持不动 */
+            return DS_OK;
+        }
+    }
+
+    /* 走完 prefix 后，这个节点和它下面所有分支就是全部匹配的歌 */
+    return collect_subtree(cur, out);
 }
 
 /* ==================================================================
