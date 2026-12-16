@@ -13,6 +13,7 @@
 #include "hash_table.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 /* 链表上的一个节点：song 只保存地址，不负责释放歌曲本体。 */
@@ -27,6 +28,21 @@ struct HashTable {
     int capacity;
     int size;
 };
+
+/* 32 位整数混合哈希：先把编号打散，再对桶数取模。
+ * 用 uint32_t 做乘法，溢出按无符号回绕，避免有符号整数溢出未定义行为。
+ */
+static inline int hash_index(int song_id, int capacity)
+{
+    uint32_t x = (uint32_t)song_id;
+
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return (int)(x % (uint32_t)capacity);
+}
 
 /* ==================================================================
  * 一、数据怎么存
@@ -63,43 +79,58 @@ struct HashTable {
  * ==================================================================
  */
 
-/* 函数作用：创建一张空表，先定好有多少个格子。
- * 参数：initial_capacity —— 初始格子数量，必须大于 0。
- * 返回：成功返回新表的地址；参数小于等于 0 或内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. initial_capacity <= 0 就返回 NULL。
- * 2. malloc 一个 HashTable，失败返回 NULL。
- * 3. 用 calloc 申请 capacity 个 HashNode * 当 buckets。
- *    用 calloc 的原因是它会把每个格子自动填成 NULL，
- *    正好表示「这个格子还没挂任何歌」。
- * 4. calloc 失败要把刚才申请的 HashTable 也 free 掉，再返回 NULL。
- * 5. 写入 capacity，size 置 0，返回新表的地址。
- * 写完把下面的占位 return 删掉。
+/* 创建空表：桶数组用 calloc 申请，每个格子初值为 NULL，表示桶为空。
+ * initial_capacity 非正数时按 M2 任务书 14.1 的建议取质数 101。
+ * 任一步分配失败都释放已申请资源并返回 NULL，不留下半初始化句柄。
  */
 HashTable *hash_create(int initial_capacity)
 {
-    (void)initial_capacity;
-    return NULL;
+    HashTable *table;
+    int capacity = initial_capacity;
+
+    if (capacity <= 0) {
+        capacity = 101;
+    }
+
+    table = malloc(sizeof(*table));
+    if (table == NULL) {
+        return NULL;
+    }
+
+    table->buckets = calloc((size_t)capacity, sizeof(*table->buckets));
+    if (table->buckets == NULL) {
+        free(table);
+        return NULL;
+    }
+
+    table->capacity = capacity;
+    table->size = 0;
+    return table;
 }
 
-/* 函数作用：把整张表和所有链表节点都释放掉。
- * 参数：table —— 要释放的表，可以是 NULL。
- * 返回：无。
- * 写的时候按下面步骤：
- * 1. table 是 NULL 就直接返回。
- * 2. 对每个格子 buckets[i]，顺着 next 一路走到底：
- *    每走一步先把下一个节点记下来，再 free 当前节点。
- *    顺序反了就会找不到下一个。
- * 3. 节点里的 Song 不要 free，这里只放链表节点。
- * 4. 所有格子清完以后，free(buckets)，再 free(table)。
- * 写完把下面的空实现删掉。
+/* 销毁表：逐桶先保存 next 再释放节点，避免 free 后丢链表；
+ * 只释放链表节点，不释放借用的 Song。最后释放桶数组与表本体。
  */
 void hash_destroy(HashTable *table)
 {
+    int i;
+
     if (table == NULL) {
         return;
     }
-    /* 这里还差：逐条链表放节点，再放 buckets，最后放表本体。 */
+
+    if (table->buckets != NULL) {
+        for (i = 0; i < table->capacity; ++i) {
+            HashNode *node = table->buckets[i];
+            while (node != NULL) {
+                HashNode *next = node->next;
+                free(node);
+                node = next;
+            }
+        }
+        free(table->buckets);
+    }
+    free(table);
 }
 
 /* ==================================================================
