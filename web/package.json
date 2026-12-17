@@ -1,0 +1,26 @@
+{
+  "name": "musicbox-web",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "音乐库管理系统第 2 期前端：Vue 3 + Vite + TypeScript，对接 C 语言数据结构服务",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "echarts": "^5.6.0",
+    "pinia": "^2.3.1",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "typescript": "~5.7.3",
+    "vite": "^7.0.0",
+    "vue-tsc": "^2.2.0"
+  }
+}
