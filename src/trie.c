@@ -1,3 +1,4 @@
+// 【本人自研实现，禁止调包】负责人：王傲寒 学号：036254101
 /*
  * 文件：trie.c
  * 负责：M3（Trie 前缀检索）
@@ -69,42 +70,75 @@ struct Trie {
  * ==================================================================
  */
 
+/* 新建一个字符节点：ch 填好，两个指针先置 NULL，songs 初始化成空列表。
+ * 任何一步失败都返回 NULL，不留下半成品。 */
+static TrieNode *new_node(unsigned char ch)
+{
+    TrieNode *node = (TrieNode *)malloc(sizeof(TrieNode));
+
+    if (node == NULL) {
+        return NULL;
+    }
+    node->ch = ch;
+    node->first_child = NULL;
+    node->next_sibling = NULL;
+    if (song_list_init(&node->songs) != DS_OK) {
+        free(node);
+        return NULL;
+    }
+    return node;
+}
+
+/* 释放一棵子树（node 可以是 NULL）：先把每个孩子子树放完，再放节点上的
+ * songs 数组，最后 free 节点本身。每首歌的 Song 本体不归这里管，不能 free。 */
+static void free_node(TrieNode *node)
+{
+    TrieNode *child;
+
+    if (node == NULL) {
+        return;
+    }
+    child = node->first_child;
+    while (child != NULL) {
+        TrieNode *next = child->next_sibling;   /* 先记下兄弟，child 递归后就被 free 了 */
+        free_node(child);
+        child = next;
+    }
+    song_list_free(&node->songs);
+    free(node);
+}
+
 /* 函数作用：创建一棵只有根节点的空 Trie。
  * 参数：无。
  * 返回：成功返回新树的地址；内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. malloc 一个 Trie，失败返回 NULL。
- * 2. malloc 一个根节点：ch 存 '\0'，first_child 和 next_sibling 都置 NULL。
- * 3. 对根节点的 songs 调一次 song_list_init（这里一开始是空的）。
- * 4. 第 3 步失败要把根节点和 Trie 都 free 掉，再返回 NULL。
- * 5. node_count 置 1（根节点也算一个），返回新树的地址。
- * 写完把下面的占位 return 删掉。
  */
 Trie *trie_create(void)
 {
-    return NULL;
+    Trie *trie = (Trie *)malloc(sizeof(Trie));
+
+    if (trie == NULL) {
+        return NULL;
+    }
+    trie->root = new_node('\0');   /* 根节点不对应任何字符 */
+    if (trie->root == NULL) {
+        free(trie);
+        return NULL;
+    }
+    trie->node_count = 1;          /* 根节点也算一个节点 */
+    return trie;
 }
 
 /* 函数作用：把整棵树连同所有节点都释放掉。
  * 参数：trie —— 要释放的树，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. trie 是 NULL 就直接返回。
- * 2. 递归函数你自己加一个（只在本文件用，别留成没人调用的空函数）来放节点，思路是：
- *    a) 先把这个节点下面每一棵子树都放干净：
- *       从 first_child 开始，顺着 next_sibling 一个个往后走，每个都递归进去，一个不漏；
- *    b) 孩子都放完了，先 song_list_free(&node->songs)（只放数组，不放 Song），
- *       再 free 这个节点。
- * 3. 节点里的 Song 不要 free，这里只放节点和节点上的列表。
- * 4. 根节点也这样放完，最后 free(trie)。
- * 写完把下面的空实现删掉。
  */
 void trie_destroy(Trie *trie)
 {
     if (trie == NULL) {
         return;
     }
-    /* 这里还差：从根节点开始递归放掉所有节点，再放树本体。 */
+    free_node(trie->root);
+    free(trie);
 }
 
 /* ==================================================================
