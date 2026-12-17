@@ -15,6 +15,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+/* 历史栈的初始容量；装满后 push 会把容量翻倍。 */
+#define HISTORY_INIT_CAPACITY 8
+
 /* 顺序栈：真正存歌的是 items 数组，size 是已存几首，capacity 是数组能存几首。 */
 struct History {
     Song **items;
@@ -57,33 +60,51 @@ struct History {
 /* 函数作用：创建一个空的历史栈。
  * 参数：无。
  * 返回：成功返回新栈的地址；内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. malloc 一个 History，失败返回 NULL。
- * 2. 初始容量用 8，malloc 出 8 个 Song * 的数组。
- * 3. 第 2 步失败要把刚才的 History 也 free 掉，再返回 NULL。
- * 4. size 置 0、capacity 置 8，返回新栈的地址。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   分两次申请：先申请栈本体，再申请存放歌曲地址的格子。
+ *   第二次失败必须把第一次的栈本体也放掉，否则就漏内存了。
+ *   新栈没有记录，size 置 0、capacity 置初始值 8。
  */
 History *history_create(void)
 {
-    return NULL;
+    History *history;
+
+    history = (History *)malloc(sizeof(History));
+    if (history == NULL) {
+        return NULL;
+    }
+
+    history->items = (Song **)malloc(HISTORY_INIT_CAPACITY * sizeof(Song *));
+    if (history->items == NULL) {
+        free(history);
+        return NULL;
+    }
+
+    history->size = 0;
+    history->capacity = HISTORY_INIT_CAPACITY;
+    return history;
 }
 
 /* 函数作用：把栈用过的内存全部释放掉。
  * 参数：history —— 要释放的栈，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. history 是 NULL 就直接返回。
- * 2. free(history->items) 只放这个地址数组，里面的 Song 不要 free。
- * 3. 再 free(history) 放栈本体。
- * 写完把下面的空实现删掉。
+ * 实现说明：
+ *   只放地址数组和栈本体。数组里每首歌都属于公共层的 Song 数组，
+ *   由 song_store_free 统一释放，这里一首都不能放。
+ *   放完把三个字段清零，传 NULL 直接返回，
+ *   这样集成层初始化失败时逐个调用也不用额外判空。
  */
 void history_destroy(History *history)
 {
     if (history == NULL) {
         return;
     }
-    /* 这里还差：放掉 items 数组，再放栈本体。 */
+
+    free(history->items);
+    history->items = NULL;
+    history->size = 0;
+    history->capacity = 0;
+    free(history);
 }
 
 /* ==================================================================
@@ -94,53 +115,80 @@ void history_destroy(History *history)
 /* 函数作用：把一首歌压到栈顶，也就是「现在开始播这首」。
  * 参数：history —— 目标栈；song —— 这首歌的地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；扩大数组失败返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. history 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. 如果 size == capacity（已经存满），把容量扩大一倍：
- *    用 realloc 扩 items，结果先存到临时变量，确认不是 NULL 再赋回去。
- * 3. realloc 失败返回 DS_ERR_MEMORY，原来栈里的内容还能照常用。
- * 4. 成功后把 items[size] = song，size 加 1，返回 DS_OK。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   先看还有没有空格子，没有就扩容，扩完再放。
+ *   扩容用 realloc，结果一定要先存到临时变量：
+ *   直接写 items = realloc(...) 的话，一旦返回 NULL，原来的地址就丢了，
+ *   整栈数据都找不回来，而 realloc 失败时原内存其实还在。
+ *   扩容失败直接返回 DS_ERR_MEMORY，此时 size 和 items 都没变，栈还能照常用。
+ *   放进去的是地址，栈顶就是 items[size-1]。
  */
 DsStatus history_push(History *history, Song *song)
 {
-    (void)history;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    if (history == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    if (history->size >= history->capacity) {
+        int new_capacity = history->capacity * 2;
+        Song **new_items = (Song **)realloc(history->items,
+                                            (size_t)new_capacity * sizeof(Song *));
+
+        if (new_items == NULL) {
+            return DS_ERR_MEMORY;
+        }
+        history->items = new_items;
+        history->capacity = new_capacity;
+    }
+
+    history->items[history->size] = song;
+    history->size++;
+    return DS_OK;
 }
 
 /* 函数作用：把栈顶那首（当前歌曲）拿掉，用来「回到上一首」。
  * 参数：history —— 目标栈；out_song —— 用来接住被弹出那首歌地址的地方。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；栈是空的返回 DS_ERR_EMPTY。
- * 写的时候按下面步骤：
- * 1. history 或 out_song 是 NULL，返回 DS_ERR_NULL。
- * 2. size == 0 说明栈空，直接返回 DS_ERR_EMPTY，
- *    并且不要动 *out_song（调用方可能拿它做别的判断，改了容易出错）。
- * 3. size 先减 1，这样 size 正好变成原来栈顶的下标。
- * 4. *out_song = items[size]（只保存地址，调用方不要 free）。
- * 5. 返回 DS_OK。弹完 size 变成 0 就是空栈了，之后 history_peek 会返回 NULL。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   先判空，再让 size 减一 —— 减完之后 size 正好是「原来栈顶的下标」，
+ *   所以 items[size] 就是刚才还在播的那首，取出来交给调用方。
+ *   两个容易写错的地方：
+ *     1) 栈空时直接返回 DS_ERR_EMPTY，绝对不能碰 *out_song。
+ *        调用方可能先给 out_song 赋了一个值，再靠它判断成功与否，
+ *        这里一改就把对方的判断依据破坏掉了；
+ *     2) 弹出的只是地址，Song 本体还在公共层的数组里，不在这里释放。
+ *   弹完 size 变成 0 就是空栈，之后 peek 返回 NULL。
  */
 DsStatus history_pop(History *history, Song **out_song)
 {
-    (void)history;
-    (void)out_song;
-    return DS_ERR_INVALID_ARG;
+    if (history == NULL || out_song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (history->size == 0) {
+        return DS_ERR_EMPTY;
+    }
+
+    history->size--;
+    *out_song = history->items[history->size];
+    return DS_OK;
 }
 
 /* 函数作用：看一眼当前是哪首歌，但不把它拿掉。
  * 参数：history —— 目标栈。
  * 返回：当前歌曲的地址；栈空或 history 是 NULL 返回 NULL。
- * 写的时候按下面步骤：
- * 1. history 是 NULL 或 size == 0，返回 NULL。
- * 2. 返回 items[size-1]。
- * 3. 千万不要改 size，这是 peek 和 pop 唯一的区别。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   栈顶永远在 items[size - 1]，直接读出来返回就行。
+ *   和 history_pop 唯一的区别就在这里：peek 只读，绝不改 size，
+ *   所以连着调两次 peek 拿到的是同一首，栈的深度也不会变。
+ *   栈空时返回 NULL，而不是报错 —— 调用方拿 NULL 判断「当前没有歌」很方便。
  */
 Song *history_peek(const History *history)
 {
-    (void)history;
-    return NULL;
+    if (history == NULL || history->size == 0) {
+        return NULL;
+    }
+
+    return history->items[history->size - 1];
 }
 
 /* ==================================================================

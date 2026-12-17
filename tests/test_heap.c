@@ -101,7 +101,52 @@ int main(void)
         DS_CHECK(0, "song_list_init 失败，full_sort_top_n 检查已跳过");
     }
 
-    /* 5. n <= 0 属于非法参数。 */
+    /* 5. 边界：n 为 1、等于总数、大于总数，结果都应是「按时长从大到小」。 */
+    status = song_list_init(&heap_out);
+    if (status == DS_OK) {
+        DS_CHECK_EQ_INT(heap_top_n(songs, 3, 1, SORT_KEY_DURATION, &heap_out), DS_OK,
+                        "heap_top_n 传 n=1 应返回 DS_OK");
+        DS_CHECK_EQ_INT(heap_out.count, 1, "heap_top_n 传 n=1 应只输出 1 首");
+        if (heap_out.count == 1) {
+            DS_CHECK(heap_out.items[0] == &song_b, "n=1 时应只取时长最大的 Song_B");
+        }
+        song_list_clear(&heap_out);
+
+        DS_CHECK_EQ_INT(heap_top_n(songs, 3, 3, SORT_KEY_DURATION, &heap_out), DS_OK,
+                        "heap_top_n 传 n 等于总数应返回 DS_OK");
+        DS_CHECK_EQ_INT(heap_out.count, 3, "n 等于总数时应输出全部 3 首");
+        if (heap_out.count == 3) {
+            DS_CHECK(heap_out.items[0] == &song_b && heap_out.items[1] == &song_c
+                         && heap_out.items[2] == &song_a,
+                     "n 等于总数时应按时长降序 300 -> 200 -> 100");
+        }
+        song_list_clear(&heap_out);
+
+        DS_CHECK_EQ_INT(heap_top_n(songs, 3, 10, SORT_KEY_DURATION, &heap_out), DS_OK,
+                        "heap_top_n 传 n 大于总数应返回 DS_OK");
+        DS_CHECK_EQ_INT(heap_out.count, 3, "n 大于总数时应输出全部 3 首");
+        song_list_free(&heap_out);
+    } else {
+        DS_CHECK(0, "song_list_init 失败，n 边界检查已跳过");
+    }
+
+    /* 6. 全排序基线在 n 大于总数时也要和堆结果一致。 */
+    status = song_list_init(&sort_out);
+    if (status == DS_OK) {
+        DS_CHECK_EQ_INT(full_sort_top_n(songs, 3, 10, SORT_KEY_DURATION, &sort_out), DS_OK,
+                        "full_sort_top_n 传 n 大于总数应返回 DS_OK");
+        DS_CHECK_EQ_INT(sort_out.count, 3, "n 大于总数时全排序也应输出 3 首");
+        if (sort_out.count == 3) {
+            DS_CHECK(sort_out.items[0] == &song_b && sort_out.items[1] == &song_c
+                         && sort_out.items[2] == &song_a,
+                     "全排序 n 大于总数时应按时长降序 300 -> 200 -> 100");
+        }
+        song_list_free(&sort_out);
+    } else {
+        DS_CHECK(0, "song_list_init 失败，全排序边界检查已跳过");
+    }
+
+    /* 7. n <= 0 属于非法参数。 */
     status = song_list_init(&sort_out);
     if (status == DS_OK) {
         DS_CHECK_EQ_INT(heap_top_n(songs, 3, 0, SORT_KEY_DURATION, &sort_out),
