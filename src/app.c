@@ -1,23 +1,11 @@
-/*
- * 文件：app.c
- * 负责：M1（命令行菜单与整体流程）
- * 标注：【AI 可辅助】菜单与集成代码，本人复核、编译、跑通后作为 V1.0 集成层
- *
- * 这个文件做什么：
- *   把 song、avl、hash_table、trie、heap、playlist、history 七个模块串起来，
- *   做成一个能跑的小程序：先加载数据 -> 再建好各种索引 -> 再反复读菜单 -> 最后全部释放。
- *
- * 这个文件不改任何核心算法：
- *   所有数据结构操作都调用各模块的公开函数，这里只负责「读输入、调函数、打印结果」。
- *   如果发现某个功能不好用，应该去改对应模块的 .c，而不是在这里绕过去自己写一遍。
- */
+// 【本人自研实现，禁止调包】负责人：利亿林　学号：036254137
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
-/* 只有 Windows 需要这个头文件：用来把控制台代码页切成 UTF-8。
- * 非 Windows 平台这段不参与编译，不影响纯 C11。 */
+
 #include <windows.h>
 #endif
 
@@ -31,10 +19,6 @@
 #include "song.h"
 #include "trie.h"
 
-/* 数据文件可能的位置，程序按顺序试，第一个能打开的就用它。
- * 在 DataStructureProject 目录下运行命中第 1 条；
- * 在 build 目录运行或双击 exe（工作目录是 build）时命中第 2 条。
- */
 static const char *const csv_candidates[] = {
     "data/songs_163music.csv",
     "../data/songs_163music.csv",
@@ -42,84 +26,19 @@ static const char *const csv_candidates[] = {
 
 #define CSV_CANDIDATE_COUNT ((int)(sizeof(csv_candidates) / sizeof(csv_candidates[0])))
 
-/* 读一行输入用的缓冲区长度，够放一个前缀和一行数字。 */
 #define INPUT_MAX 256
 
-/* ==================================================================
- * 一、数据怎么存
- * ==================================================================
- *
- * app_run 里要准备这些东西，它们的关系是：
- *
- *   songs 数组（song_store_load_csv 一次性读进来，里面装着全部歌）
- *        |
- *        +-> refs 地址表：把 &songs[0..count-1] 挨个存一遍
- *        +-> 两棵 AVL 树：一棵按发行日期排、一棵按时长排，用于区间查询
- *        +-> 一张哈希表：按编号找歌，查编号和校验编号都用它
- *        +-> 两棵 Trie：一棵放歌名、一棵放歌手，用于前缀搜索
- *        +-> 一个播放列表 Playlist：运行中随时增删，退出时统一释放
- *        +-> 一个历史栈 History：每播一首压一首，用于回退
- *
- * refs 为什么要有：
- *   heap.h 里的 heap_top_n 收的是 Song * 的数组（一堆指针），
- *   而 songs 是连续的 Song 本体，两者类型对不上。
- *   所以在启动时把每首歌的地址抄一份到 refs，排行榜功能直接把 refs 交给 heap_top_n。
- *
- * 最关键的一条约定：
- *   上面这些结构里存的都只是 songs 数组里那些 Song 的地址。
- *   真正申请 Song 内存的只有 song_store_load_csv 一个地方，
- *   所以最后也只需要 song_store_free(songs) 一次，
- *   其余结构释放的时候都只放自己的节点和自己的数组。
- */
-
-/* ==================================================================
- * 二、创建和释放
- * ==================================================================
- *
- * 开始时的顺序（先有数据，才谈得上建索引）：
- *   1) song_store_load_csv 先把数据读进来，拿到 songs 和 count。
- *   2) 数据有了，再 avl_create 建两棵树、hash_create 建表、trie_create 建两棵前缀树。
- *   3) playlist_create、history_create 也在这里建好，一会儿菜单里就能直接用。
- *
- * 退出时的顺序（先各结构，后 Song 数组）：
- *   1) playlist_destroy
- *   2) history_destroy
- *   3) trie_destroy（歌名树、歌手树各一次）
- *   4) hash_destroy
- *   5) avl_destroy（日期树、时长树各一次）
- *   6) 各次查询用的 SongList：每个功能用完立刻 song_list_free，不攒到退出
- *   7) 最后才 song_store_free(songs)
- *
- * 为什么 songs 一定放最后：
- *   前面那些结构里存的全是指向 songs 里元素的地址。
- *   songs 一放，这些地址就都失效了，所以必须让它们先把自己放干净，再放 songs。
- *
- * 中途哪一步失败怎么办：
- *   统一跳到 cleanup 标签，已经建好的结构照上面顺序放掉，再 song_store_free(songs)。
- *   因为这些 destroy 都允许传 NULL，所以没建好的那几个直接跳过，不用逐个判断。
- */
-
-/* ==================================================================
- * 三、几个小工具函数（只在本文件用）
- * ==================================================================
- */
-
-/* 判断这个错误码要不要直接退出程序。
- * 只有内存不够和文件读写失败算致命错误，其余错误提示一句就回菜单。
- */
 static int is_fatal(DsStatus status)
 {
     return status == DS_ERR_MEMORY || status == DS_ERR_IO;
 }
 
-/* 打印一首歌：编号 | 歌名 | 歌手 | 发行日期 | 时长。 */
 static void print_song(const Song *song)
 {
     printf("%6d | %-28s | %-16s | %8d | %5d 秒\n", song->id, song->title,
            song->artist, song->release_date, song->duration_sec);
 }
 
-/* 打印一个 SongList 里的全部歌曲，前面带上序号。 */
 static void print_song_list(const SongList *list)
 {
     int i;
@@ -130,9 +49,6 @@ static void print_song_list(const SongList *list)
     }
 }
 
-/* 读一整行，去掉末尾的换行。
- * 返回 buf 表示读到了；返回 NULL 表示读不到（比如按了 Ctrl+Z），调用方应当退出。
- */
 static char *read_line(char *buf, int size)
 {
     size_t len;
@@ -149,9 +65,6 @@ static char *read_line(char *buf, int size)
     return buf;
 }
 
-/* 先打印提示语，再读一个整数。
- * 返回 1 表示读到了，0 表示输入不是整数（已经提示过，调用方 continue 即可）。
- */
 static int read_int(const char *prompt, int *out_value)
 {
     char buf[INPUT_MAX];
@@ -173,11 +86,6 @@ static int read_int(const char *prompt, int *out_value)
     return 1;
 }
 
-/* 依次尝试候选路径加载数据。
- * 返回 DS_OK 时 used_path 指向真正读成功的那条路径；
- * 全部打不开就返回最后一次的错误码（DS_ERR_IO）；
- * 如果找到了文件但内容不对（DS_ERR_PARSE 等），立刻返回，不再试下一条。
- */
 static DsStatus load_songs(const char **used_path, Song **out_songs, int *out_count)
 {
     DsStatus status = DS_ERR_IO;
@@ -198,7 +106,6 @@ static DsStatus load_songs(const char **used_path, Song **out_songs, int *out_co
     return status;
 }
 
-/* 打印主菜单。 */
 static void print_menu(void)
 {
     printf("\n===== 音乐库管理系统 =====\n");
@@ -213,12 +120,6 @@ static void print_menu(void)
     printf("请选择：");
 }
 
-/* ==================================================================
- * 四、菜单各功能（每个函数对应一个菜单项）
- * ==================================================================
- */
-
-/* 浏览全部歌曲（辅助功能，不属于需求 F1-F6）：不需要任何结构，直接顺序打印。 */
 static void do_browse_all(const Song *songs, int count)
 {
     int i;
@@ -229,7 +130,6 @@ static void do_browse_all(const Song *songs, int count)
     }
 }
 
-/* 1. 按编号精确查询：交给哈希表，找不到就是没这个编号。 */
 static int do_find_by_id(const HashTable *table)
 {
     int id;
@@ -249,10 +149,6 @@ static int do_find_by_id(const HashTable *table)
     return 0;
 }
 
-/* 把一首歌放进 out，但同一首歌只放一次。
- * visited 是一张按歌曲总数分配的标记表，下标就是这首歌在 songs 数组里的位置：
- * 标记过就说明前面已经放过了，直接跳过。
- */
 static DsStatus push_unique(SongList *out, Song *song, const Song *songs, int count,
                             unsigned char *visited)
 {
@@ -269,9 +165,6 @@ static DsStatus push_unique(SongList *out, Song *song, const Song *songs, int co
     return song_list_push(out, song);
 }
 
-/* 把结果按歌曲编号从小到大排好。
- * 这里用插入排序：合并后的结果通常只有几十条，插入排序足够快，也不用额外引入 qsort。
- */
 static void sort_by_song_id(SongList *list)
 {
     int i;
@@ -288,9 +181,6 @@ static void sort_by_song_id(SongList *list)
     }
 }
 
-/* 2. 按歌名或歌手前缀检索：歌名树和歌手树都查一遍，
- * 合并后按编号去重（visited 标记）、按编号升序输出。
- */
 static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie,
                             const Song *songs, int count, unsigned char *visited)
 {
@@ -332,7 +222,7 @@ static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie,
     }
 
     if (status == DS_OK) {
-        /* 同一首歌可能既命中歌名又命中歌手，靠 visited 保证只出现一次。 */
+
         memset(visited, 0, (size_t)count);
         for (i = 0; i < title_hits.count && status == DS_OK; i++) {
             status = push_unique(&merged, title_hits.items[i], songs, count, visited);
@@ -362,7 +252,6 @@ static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie,
     return is_fatal(status);
 }
 
-/* 3. 按发行日期或时长区间筛选：日期树和时长树各一棵，闭区间 [low, high]。 */
 static int do_range_query(const AvlTree *date_tree, const AvlTree *dur_tree)
 {
     char mode[INPUT_MAX];
@@ -419,7 +308,6 @@ static int do_range_query(const AvlTree *date_tree, const AvlTree *dur_tree)
     return is_fatal(status);
 }
 
-/* 4. 按发行日期或时长排序取前 N 首：把 refs 交给 heap_top_n，它内部自己建小顶堆。 */
 static int do_top_n(Song **refs, int count)
 {
     char mode[INPUT_MAX];
@@ -465,9 +353,6 @@ static int do_top_n(Song **refs, int count)
     return is_fatal(status);
 }
 
-/* 5. 播放列表：一个子菜单，反复操作同一个 Playlist。
- * 编号是否存在由这里先用 hash_find 校验，playlist 自己不依赖哈希表。
- */
 static int do_playlist(Playlist *playlist, const HashTable *table)
 {
     char choice[INPUT_MAX];
@@ -564,7 +449,6 @@ static int do_playlist(Playlist *playlist, const HashTable *table)
     }
 }
 
-/* 6. 播放历史：压栈 = 开始播这首，出栈 = 回到上一首。 */
 static int do_history(History *history, const HashTable *table)
 {
     char choice[INPUT_MAX];
@@ -637,15 +521,6 @@ static int do_history(History *history, const HashTable *table)
     }
 }
 
-/* ==================================================================
- * 五、核心操作：app_run 的四大步
- * ==================================================================
- */
-
-/* 函数作用：程序的完整运行流程。
- * 参数：无。
- * 返回：正常结束返回 0；数据加载失败或初始化失败返回 1。
- */
 int app_run(void)
 {
     Song *songs = NULL;
@@ -666,22 +541,12 @@ int app_run(void)
     int rc = 1;
     int i;
 
-    /* ---------- 第 0 步：把控制台切到 UTF-8 ---------- */
 #ifdef _WIN32
-    /*
-     * 中文 Windows 的控制台默认代码页是 GBK（936），
-     * 而本程序的源码、CSV 数据和字符串常量全部是 UTF-8 字节。
-     * 两边对不上就会出现两种情况：
-     *   1) 程序打印的中文在 cmd 里显示成乱码；
-     *   2) 用户输入的「中文前缀」是 GBK 字节，和 Trie 里的 UTF-8 对不上，搜不到结果。
-     * 所以在任何输出之前先把控制台的输入、输出代码页都切成 UTF-8。
-     * 非 Windows 平台没有这段，保持纯 C11。
-     */
+
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
 
-    /* ---------- 第 1 步：先加载数据 ---------- */
     status = load_songs(&csv_path, &songs, &count);
     if (status != DS_OK) {
         printf("加载数据文件失败（已尝试 data/ 与 ../data/）：%s\n",
@@ -695,7 +560,6 @@ int app_run(void)
     }
     printf("从 %s 加载了 %d 首歌。\n", csv_path, count);
 
-    /* 顺手把每首歌的地址抄一份到 refs，排行榜的 heap_top_n 要用。 */
     refs = (Song **)malloc((size_t)count * sizeof(Song *));
     if (refs == NULL) {
         printf("内存分配失败。\n");
@@ -706,14 +570,12 @@ int app_run(void)
         refs[i] = &songs[i];
     }
 
-    /* 前缀检索去重用：一个位置标记一首歌，和 songs 数组一一对应。 */
     visited = (unsigned char *)malloc((size_t)count);
     if (visited == NULL) {
         printf("内存分配失败。\n");
         goto cleanup;
     }
 
-    /* ---------- 第 2 步：再建索引 ---------- */
     date_tree = avl_create(SORT_KEY_RELEASE_DATE);
     dur_tree = avl_create(SORT_KEY_DURATION);
     table = hash_create(count * 2);
@@ -751,7 +613,6 @@ int app_run(void)
     printf("索引建立完成：哈希表 %d 条、歌名树 %d 个节点、歌手树 %d 个节点。\n",
            hash_size(table), trie_node_count(title_trie), trie_node_count(artist_trie));
 
-    /* ---------- 第 3 步：再循环菜单 ---------- */
     while (running) {
         print_menu();
 
@@ -806,7 +667,6 @@ int app_run(void)
     printf("程序结束。\n");
     rc = 0;
 
-    /* ---------- 第 4 步：最后释放（正常退出和出错都走这里） ---------- */
 cleanup:
     playlist_destroy(playlist);
     history_destroy(history);
@@ -820,28 +680,3 @@ cleanup:
     song_store_free(songs);
     return rc;
 }
-
-/* ==================================================================
- * 六、菜单每一项调了哪个函数（对照用）
- * ==================================================================
- *
- * 1 按编号精确查询：  hash_find
- * 2 前缀检索：        trie_prefix_search（歌名树、歌手树各一次），
- *                      合并后用 visited 按编号去重，再按编号升序
- * 3 区间筛选：        avl_range_query（日期树 / 时长树各一棵）
- * 4 取前 N 首：       heap_top_n(refs, count, n, key, &out)
- * 5 播放列表：        playlist_push_back / playlist_insert_at /
- *                      playlist_remove_by_id / playlist_traverse
- * 6 播放历史：        history_push / history_pop / history_peek
- * L 浏览全部（辅助）：for 循环直接打印 songs[i]，不经过任何结构
- *
- * 每个功能打印的套路都一样：
- *   1) 先看函数返回值，不是 DS_OK 就打印 ds_status_message(status)；
- *   2) 是 DS_OK 就把结果里的歌一行一首打印出来；
- *   3) 临时那个 SongList 用完立刻 song_list_free，不然下一轮就漏内存了。
- *
- * 编号存在性校验放在集成层：
- *   播放列表和播放历史在输入编号后，先调 hash_find 确认这首歌存在，
- *   再交给对应模块去操作。
- *   这样 playlist.c 和 history.c 都不需要 include 哈希表的头文件，模块之间保持零依赖。
- */

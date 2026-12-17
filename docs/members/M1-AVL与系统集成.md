@@ -86,7 +86,8 @@
 | 类别 | 文件 | 说明 |
 | --- | --- | --- |
 | 负责文件 | 【AI 可辅助】`include/common.h`、`include/song.h`、`include/app.h`、`include/avl.h` | 共享头文件，基线确定后变更须先通知全员；原型可对照 `02` 生成初稿，本人逐行复核 |
-| 负责文件 | 【手写】`src/avl.c` | AVL 结构体、插入、四种旋转、查找、区间查询、销毁全部由本人逐行手写 |
+| 负责文件 | 【手写】`src/avl.c`（4 个函数） | `avl_create`、`avl_destroy`、`avl_find`、`avl_range_query` 由本人逐行手写 |
+| 负责文件 | 【AI 可辅助】`src/avl.c` 的 `avl_insert` 与四种旋转 | 框架预置实现，本人逐行复核并能在答辩中讲清失衡形态与旋转选择 |
 | 负责文件 | 【AI 可辅助】`src/common.c`（`SongList` 动态数组） | `song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容可由 AI 起草，本人逐行复核、编译并跑通 `test_common` |
 | 负责文件 | 【AI 可辅助】`src/common.c`（`ds_status_message` 等其余部分）、`src/song.c`、`src/app.c`、`src/main.c` | 本人实现，首行写归属注释；可先由 AI 生成初稿，本人复核、编译并跑测试 |
 | 负责文件 | 【AI 可辅助】`tests/test_avl.c` | 用例草稿可用 AI 生成，本人复核后落笔，口径由 M6 统一 |
@@ -158,9 +159,9 @@ int app_run(void);
 
 - [ ] 【手写】定义 AVL 节点结构：排序键值、`song_id`、`Song *` 借用指针、左右子指针、高度
 - [ ] 【手写】实现复合键比较：先比字段值，字段值相同比 `song_id`，保证全序
-- [ ] 【手写】实现 `avl_insert`：递归插入、回溯更新高度、按平衡因子选择旋转
-- [ ] 【手写】实现 LL 右单旋、RR 左单旋、LR 双旋、RL 双旋，逐一验证中序序列不变
-- [ ] 【手写】实现 `avl_find` 与 `avl_size`，未命中返回 `NULL`，空句柄返回 0
+- [ ] 【AI 可辅助】复核框架预置的 `avl_insert`：递归插入、回溯更新高度、按平衡因子选择旋转
+- [ ] 【AI 可辅助】复核四种旋转（LL 右单旋、RR 左单旋、LR 双旋、RL 双旋），验证中序序列不变
+- [ ] 【手写】实现 `avl_find`，未命中返回 `NULL`
 - [ ] 【手写】实现 `avl_range_query`：闭区间、双向剪枝、按字段值升序写入 `out`
 - [ ] 【手写】实现 `avl_create`、`avl_destroy`（后序递归释放），`sort_key` 越界返回 `NULL`
 - [ ] 【AI 可辅助】实现 `common.c` 的 `SongList` 动态数组：`song_list_init`、`song_list_push`、`song_list_clear`、`song_list_free` 与倍增扩容，本人复核后跑通 `test_common`
@@ -361,18 +362,18 @@ ctest --test-dir DataStructureProject/build --output-on-failure
 
 | 标注 | 含义 | 典型文件 |
 | --- | --- | --- |
-| 【手写】 | 由本人落笔与复核，AI 用于解释、审查与提建议 | `src/avl.c` |
+| 【手写】 | 由本人落笔与复核，AI 用于解释、审查与提建议 | `src/avl.c` 的 `avl_create`、`avl_destroy`、`avl_find`、`avl_range_query` |
 | 【AI 可辅助】 | AI 可生成初稿或样板，本人必须逐行复核、修改、编译并跑测试 | 四个共享头文件、`src/common.c` 的 `SongList` 动态数组、`src/song.c`、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、数据与曲线 |
 | 【AI 润色 + 本人定稿】 | AI 可润色表述，但个人技术章、AI 使用报告、答辩内容由本人撰写与核验 | 第 3、9、10 章、AI 使用报告、答辩 PPT 与讲稿 |
 
 ### 11.2 本人手写文件
 
-1. `src/avl.c`：节点结构体、`avl_create`、`avl_insert`、四种旋转、`avl_find`、`avl_range_query`、`avl_destroy`。
+1. `src/avl.c` 的 4 个函数：`avl_create`、`avl_destroy`、`avl_find`、`avl_range_query`。
 
 ### 11.3 本人可用 AI 辅助的文件
 
 1. `include/common.h`、`include/song.h`、`include/app.h`、`include/avl.h`：原型可对照 `02` 生成初稿，本人逐行复核后入库。
-2. `src/song.c`、`src/main.c`、`src/app.c`，以及 `src/common.c` 的 `SongList` 动态数组与 `ds_status_message` 等公共部分。
+2. `src/avl.c` 的 `avl_insert` 与四种旋转（框架预置，本人复核）、`src/song.c`、`src/main.c`、`src/app.c`，以及 `src/common.c` 的 `SongList` 动态数组与 `ds_status_message` 等公共部分。
 3. `tests/test_avl.c`：用例草稿、断言模板可由 AI 生成，本人复核并跑通后入库。
 4. `CMakeLists.txt`、仓库根 `README.md` 构建说明、CSV 测试数据、性能曲线绘制、报告与 PPT 排版。
 
@@ -404,7 +405,7 @@ ctest --test-dir DataStructureProject/build --output-on-failure
 
 ## 十三、答辩指认要点
 
-1. 旋转代码：随机指定 LL、RR、LR、RL 中一种，说明进入旋转前的失衡形态、旋转过程中各指针的赋值顺序、旋转后父子关系与高度的变化，并指出为什么必须自底向上先更新子节点高度。
+1. 旋转逻辑（框架预置）：随机指定 LL、RR、LR、RL 中一种，说明进入旋转前的失衡形态、为什么选这种旋转、旋转后父子关系与高度如何变化。
 2. 区间剪枝逻辑：说明 `avl_range_query` 在何种条件下不进入左子树、何种条件下不进入右子树，以及为什么剪枝后输出仍然有序且不遗漏端点。
 3. 复合键比较：说明为什么单调字段值不足以保证全序，`(key, song_id)` 比较如何避免重复键记录在查找与区间输出中丢失或错位。
 4. CSV 重复编号与非法时长校验：说明校验发生在加载的哪一步、失败时如何释放已申请内存、错误码与行号如何回传，以及为何重复编号返回 `DS_ERR_DUPLICATE` 而时长越界返回 `DS_ERR_INVALID_DURATION`。

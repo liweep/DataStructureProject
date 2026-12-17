@@ -146,12 +146,12 @@
 
 | 成员 | 学号 | 手写文件（`【手写】`） | AI 可辅助文件（`【AI 可辅助】`） |
 | --- | --- | --- | --- |
-| M1 利亿林 | 036254137 | `src/avl.c`：AVL/BST 结构体、插入、旋转、查找、区间查询、销毁 | `include/avl.h`、`include/common.h` 接口原型（本人确认）、`src/common.c` 的 `SongList` 动态数组、`src/song.c` 的 CSV 加载与校验、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、`.gitignore` |
-| M2 白意帆 | 036254127 | `src/hash_table.c`：哈希函数、桶链、插入/查找/删除、扩容 | `include/hash_table.h`、`tests/test_hash.c` |
-| M3 王傲寒 | 036254101 | `src/trie.c`：节点结构、插入、前缀检索、递归释放 | `include/trie.h`、`tests/test_trie.c` |
-| M4 黎微微 | 036254105 | `src/heap.c`：堆结构、上浮下沉、`heap_top_n` | `src/heap.c` 中的 `full_sort_top_n`（可用 `qsort` 或由 AI 起草后本人复核）、`include/heap.h`、`tests/test_heap.c` |
-| M5 马铭彗 | 036254108 | `src/playlist.c`：双向链表节点、尾插、按位置插入、按编号删除、遍历、销毁 | `include/playlist.h`、`tests/test_playlist.c` |
-| M6 黄红艳 | 036254119 | `src/history.c`：动态数组栈、入栈、出栈、取栈顶、扩容 | `include/history.h`、`tests/test_history.c`、`tests/test_common.c`、`tests/test_integration.c`、`tools/gen_songs.c`、`tools/perf_bench.c`、测试数据生成与性能曲线绘制 |
+| M1 利亿林 | 036254137 | `src/avl.c` 的 4 个函数：`avl_create`、`avl_destroy`、`avl_find`、`avl_range_query` | `src/avl.c` 的 `avl_insert` 与四种旋转、`include/avl.h`、`include/common.h` 接口原型（本人确认）、`src/common.c` 的 `SongList` 动态数组、`src/song.c` 的 CSV 加载与校验、`src/app.c`、`src/main.c`、`tests/test_avl.c`、`CMakeLists.txt`、`.gitignore` |
+| M2 白意帆 | 036254127 | `src/hash_table.c` 的 4 个函数：`hash_create`、`hash_destroy`、`hash_find`、`hash_remove` | `src/hash_table.c` 的 `hash_insert` 与扩容再散列、`include/hash_table.h`、`tests/test_hash.c` |
+| M3 王傲寒 | 036254101 | `src/trie.c` 的 4 个函数：`trie_create`、`trie_destroy`、`trie_insert`、`trie_prefix_search` | `include/trie.h`、`tests/test_trie.c` |
+| M4 黎微微 | 036254105 | `src/heap.c` 的 4 个函数：`heap_create`、`heap_destroy`、`heap_push`、`heap_pop` | `src/heap.c` 的 `heap_top_n`、`full_sort_top_n`、`include/heap.h`、`tests/test_heap.c` |
+| M5 马铭彗 | 036254108 | `src/playlist.c` 的 4 个函数：`playlist_create`、`playlist_destroy`、`playlist_push_back`、`playlist_traverse` | `src/playlist.c` 的 `playlist_insert_at`、`playlist_remove_by_id`、`include/playlist.h`、`tests/test_playlist.c` |
+| M6 黄红艳 | 036254119 | `src/history.c` 的 4 个函数：`history_create`、`history_destroy`、`history_pop`、`history_peek` | `src/history.c` 的 `history_push`、`include/history.h`、`tests/test_history.c`、`tests/test_common.c`、`tests/test_integration.c`、`tools/gen_songs.c`、`tools/perf_bench.c`、测试数据生成与性能曲线绘制 |
 
 阅读说明：上表「手写文件」列的每一行按 `02` 8.2 的模板在文件头部写入源码归属注释（本人自研实现、姓名、学号）；AI 辅助文件若涉及他人负责的模块，仍按 `03` 第五节的唯一文件归属执行，只由责任人落笔。
 

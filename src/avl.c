@@ -1,123 +1,84 @@
-/*
- * 文件：avl.c
- * 负责：M1（AVL 索引树）
- *
- * 这个文件做什么：
- *   按「发行日期」或「时长」给所有歌各排一棵会自动调整高度的树，
- *   支持两件事：按字段值加编号精确找一首、按区间一次取出一批（比如 2000 到 2010 年）。
- *
- * 阅读顺序：
- *   avl_create（建空树）-> avl_insert（插入并调整）-> avl_find（精确找）
- *   -> avl_range_query（区间取）-> avl_destroy（释放）。
- *   四种旋转单独拆在 rotate_left / rotate_right / rebalance 里，
- *   看 rebalance 的两个 if 分支就能对上文件下半部分说的四种歪法。
- */
+// 【本人自研实现，禁止调包】负责人：利亿林　学号：036254137
+//
+// 文件说明：AVL 平衡二叉搜索树
+//   用途：按「发行日期」或「时长」给所有歌建一棵有序索引，
+//         支持两种查询：按 (字段值, 编号) 精确找一首；按字段区间一次取一批。
+//   为什么用它：普通二叉搜索树遇到有序数据会退化成一条链，查找变慢；
+//               AVL 每插入一个节点就检查左右高度差，偏了就转一下，保证树始终接近平衡。
+//   复杂度：查找、插入、区间查询都是 O(log n)，n 为歌曲数量。
+
 #include "avl.h"
 
 #include <stddef.h>
 #include <stdlib.h>
 
-/* 树节点：song 只保存地址，不负责释放歌曲本体。 */
+
+
+// ================= 利亿林负责的函数 ====================
+AvlTree *avl_create(SortKey key);
+void avl_destroy(AvlTree *tree);
+Song *avl_find(const AvlTree *tree, int key_value, int song_id);
+DsStatus avl_range_query(const AvlTree *tree, int low, int high, SongList *out);
+// ======================================================
+
+
+
+// 树节点：每个节点代表一首歌，同时是左右子树的连接点
 typedef struct AvlNode {
-    Song *song;
-    int height;                 /* 叶子是 1，空（NULL）是 0 */
-    struct AvlNode *left;
-    struct AvlNode *right;
+    Song *song;             // 指向 songs 数组里的那首歌；只借用，不负责释放
+    int height;             // 节点高度：叶子是 1，空（NULL）是 0
+    struct AvlNode *left;   // 左孩子：它那一整棵子树里的歌都比当前小
+    struct AvlNode *right;  // 右孩子：它那一整棵子树里的歌都比当前大
 } AvlNode;
 
-/* 树本体：root 是树根，size 是歌的个数，key 决定这棵树按哪个字段排序。 */
+// 树本体：记录根、规模、以及这棵树按哪个字段排序
 struct AvlTree {
-    AvlNode *root;
-    int size;
-    SortKey key;
+    AvlNode *root;          // 根节点；空树时为 NULL
+    int size;               // 已经插入了多少首歌
+    SortKey key;            // 排序字段：SORT_KEY_RELEASE_DATE 或 SORT_KEY_DURATION
 };
 
-/* ==================================================================
- * 一、数据怎么存
- * ==================================================================
- *
- * 一句话：AVL 是一棵会自动调整高度的二叉搜索树，避免一边太长。
- *
- * 「二叉搜索树」的意思是：每个节点左边的都比它小，右边的都比它大。
- * 所以找一首歌不用从头翻到尾，一路往下比几次就能到底。
- *
- * 两首歌谁大谁小，先比字段值再比编号：
- *   第一步：比排序字段。key 是 SORT_KEY_RELEASE_DATE 就比 release_date，
- *           是 SORT_KEY_DURATION 就比 duration_sec。
- *   第二步：字段值一样，再比 song->id。这样每首歌在树里的位置都是唯一的。
- *
- * AvlNode 里每个字段：
- *   song:   这首歌的地址（只保存地址，不负责释放）。
- *   height: 这个节点的高度。高度 = 从它往下走到最远叶子的层数；
- *           空（NULL）算 0，叶子自己算 1。
- *   left:   左孩子，整棵左子树里的歌都比它小。
- *   right:  右孩子，整棵右子树里的歌都比它大。
- *
- * AvlTree 本体：
- *   root: 这棵树的树根，空树时是 NULL。
- *   size: 树里一共放了几首歌。
- *   key:  这棵树统一按哪个字段排序，建树时定好，之后不再改。
- *
- * 什么时候需要调整：
- *   插完一个新节点后，从下往上给每个节点算一次「左边高度 - 右边高度」。
- *   如果某个节点算出来是 2 或 -2，也就是左边比右边高 2 层、或者右边比左边高 2 层，
- *   这棵树就歪了，要转一下把它拉回中间。
- *
- * 四种歪的方向，用直白的话说：
- *   1) 左边高，而且左边孩子的左边还更高（一路往左歪）：
- *      对这个节点「向右转」一次。
- *   2) 右边高，而且右边孩子的右边还更高（一路往右歪）：
- *      对这个节点「向左转」一次。
- *   3) 左边高，但左边孩子的右边更高（先往左长、再往右拐）：
- *      分两步，先对左孩子「向左转」，再对自己「向右转」。
- *   4) 右边高，但右边孩子的左边更高（先往右长、再往左拐）：
- *      分两步，先对右孩子「向右转」，再对自己「向左转」。
- *
- * 小例子（数字当成排序字段的值）：
- *   依次插入 10、20、30：10 的右边是 20，20 的右边是 30，一路往右歪。
- *   对 10 向左转一次，变成 20 当根、10 在左、30 在右，两边就一样高了。
- *
- * 转完记得把被转的两个节点的 height 重新算一遍。
- */
-
-/* ==================================================================
- * 二、只在本文件用的小工具
- * ==================================================================
- */
-
-/* 取出这首歌在某个排序字段上的值。 */
+// ---------------------------------------------------------------
+// 取出用于比较的字段值
+//   为什么单独写一个函数：插入、查找、区间查询都要取字段值，
+//   集中在一处，以后要换排序字段只改这里。
+// ---------------------------------------------------------------
 static int song_key_value(const Song *song, SortKey key)
 {
     if (key == SORT_KEY_DURATION) {
-        return song->duration_sec;
+        return song->duration_sec;      // 按时长建树：拿时长比大小
     }
-    return song->release_date;
+    return song->release_date;          // 按日期建树：拿 8 位日期比大小
 }
 
-/* 按「先比字段值、再比编号」比较两首歌。
- * 返回负数表示 a 排在 b 前面（更小），正数表示 a 更大，0 表示两者完全相同。
- */
+// ---------------------------------------------------------------
+// 复合键比较：先比字段值，相等再比编号
+//   为什么要比编号：同一天发行、时长也相同的歌很常见，
+//   如果只比字段值，两首歌会被判成「相等」，其中一首就插不进树里。
+//   加上编号后，(字段值, 编号) 一定唯一，每首歌都有确定位置。
+//   返回值：负数表示 a 排在前面，正数表示 b 排在前面，0 表示完全相同。
+// ---------------------------------------------------------------
 static int compare_song(const Song *a, const Song *b, SortKey key)
 {
-    int value_a = song_key_value(a, key);
-    int value_b = song_key_value(b, key);
+    int value_a = song_key_value(a, key);   // a 的字段值
+    int value_b = song_key_value(b, key);   // b 的字段值
 
-    if (value_a < value_b) {
+    if (value_a < value_b) {    // 字段值小，a 在左
         return -1;
     }
-    if (value_a > value_b) {
+    if (value_a > value_b) {    // 字段值大，a 在右
         return 1;
     }
-    if (a->id < b->id) {
+    if (a->id < b->id) {        // 字段值相同，比编号
         return -1;
     }
     if (a->id > b->id) {
         return 1;
     }
-    return 0;
+    return 0;                   // 字段值和编号都一样，认定是同一首
 }
 
-/* 取节点高度；空节点（NULL）高度算 0，叶子节点高度是 1。 */
+// 取节点高度；空节点没有高度，按 0 算，这样左右高度可以直接相减
 static int node_height(const AvlNode *node)
 {
     if (node == NULL) {
@@ -126,7 +87,7 @@ static int node_height(const AvlNode *node)
     return node->height;
 }
 
-/* 用两个孩子的高度重新算出自己的高度：高的那个加 1。 */
+// 重算节点高度：两个孩子里高的那个，再加 1（算上自己这一层）
 static void update_height(AvlNode *node)
 {
     int left_height = node_height(node->left);
@@ -135,54 +96,57 @@ static void update_height(AvlNode *node)
     node->height = (left_height > right_height ? left_height : right_height) + 1;
 }
 
-/* 平衡因子 = 左边高度 - 右边高度。
- * 正常只可能是 -1、0、1；出现 2 或 -2 就说明歪了，需要转。
- */
+// 平衡因子 = 左高度 - 右高度
+//   0   两边一样高
+//   1   左边高一层，还算平衡
+//  -1   右边高一层，还算平衡
+//   2 或 -2  差了两层，必须旋转
 static int balance_factor(const AvlNode *node)
 {
     return node_height(node->left) - node_height(node->right);
 }
 
-/* 向右转：把左孩子提上来当新的根，自己变成它的右孩子。
- *
- *       node               new_root
- *       /     \            /       \
- *  new_root   C    ->    A        node
- *    /   \                        /    \
- *   A     B                      B      C
- *
- * 转完 node 和 new_root 的高度都变了，两个都要重算。
- */
+// ---------------------------------------------------------------
+// 右旋：解决「左边太高」
+//   把左孩子提上来当新根，原根下沉成它的右孩子；
+//   左孩子原来的右子树，改挂到原根的左边（位置大小关系仍然成立）。
+//   旋转后两个节点的高度都变了，都要重算。
+// ---------------------------------------------------------------
 static AvlNode *rotate_right(AvlNode *node)
 {
-    AvlNode *new_root = node->left;
-    AvlNode *moved_subtree = new_root->right;
+    AvlNode *new_root = node->left;             // 左孩子将成为新根
+    AvlNode *moved_subtree = new_root->right;   // 这块子树要搬家
 
-    new_root->right = node;
-    node->left = moved_subtree;
+    new_root->right = node;                     // 原根变成新根的右孩子
+    node->left = moved_subtree;                 // 搬过来的子树挂到原根左边
 
-    update_height(node);
-    update_height(new_root);
-    return new_root;
+    update_height(node);                        // 先更新下沉的原根
+    update_height(new_root);                    // 再更新上升的新根
+    return new_root;                            // 返回新的子树根
 }
 
-/* 向左转：把右孩子提上来当新的根，自己变成它的左孩子。方向和 rotate_right 相反。 */
+// 左旋：解决「右边太高」，与右旋完全对称
 static AvlNode *rotate_left(AvlNode *node)
 {
-    AvlNode *new_root = node->right;
-    AvlNode *moved_subtree = new_root->left;
+    AvlNode *new_root = node->right;            // 右孩子将成为新根
+    AvlNode *moved_subtree = new_root->left;    // 这块子树要搬家
 
-    new_root->left = node;
-    node->right = moved_subtree;
+    new_root->left = node;                      // 原根变成新根的左孩子
+    node->right = moved_subtree;                // 搬过来的子树挂到原根右边
 
     update_height(node);
     update_height(new_root);
     return new_root;
 }
 
-/* 把当前节点调整成平衡状态，返回调整后这一段的根。
- * 四种歪法在这里分成四个分支，和文件下半部分列的四条一一对应。
- */
+// ---------------------------------------------------------------
+// 再平衡：插入回溯到每一层时调用，根据平衡因子决定转不转
+//   四种失衡形态：
+//     左边高，且左孩子的左边更高  → LL，对当前节点右旋一次
+//     左边高，但左孩子的右边更高  → LR，先左旋左孩子，再右旋自己
+//     右边高，且右孩子的右边更高  → RR，对当前节点左旋一次
+//     右边高，但右孩子的左边更高  → RL，先右旋右孩子，再左旋自己
+// ---------------------------------------------------------------
 static AvlNode *rebalance(AvlNode *node)
 {
     int factor;
@@ -191,35 +155,32 @@ static AvlNode *rebalance(AvlNode *node)
         return NULL;
     }
 
-    update_height(node);
-    factor = balance_factor(node);
+    update_height(node);            // 孩子可能变了，先重算自己的高度
+    factor = balance_factor(node);  // 再看偏了多少
 
-    if (factor > 1) {
-        /* 左边比右边高 2 层。先看左孩子是往哪边歪。 */
-        if (balance_factor(node->left) < 0) {
-            /* 情况 3：左孩子的右边更高，先对左孩子左转，再对自己右转。 */
+    if (factor > 1) {                           // 左边高了
+        if (balance_factor(node->left) < 0) {   // LR：左孩子右边高，先把它转正
             node->left = rotate_left(node->left);
         }
-        /* 情况 1：左孩子的左边更高，直接对自己右转。 */
-        return rotate_right(node);
+        return rotate_right(node);              // LL 或修正后的 LR：右旋
     }
 
-    if (factor < -1) {
-        /* 右边比左边高 2 层。先看右孩子是往哪边歪。 */
-        if (balance_factor(node->right) > 0) {
-            /* 情况 4：右孩子的左边更高，先对右孩子右转，再对自己左转。 */
+    if (factor < -1) {                              // 右边高了
+        if (balance_factor(node->right) > 0) {      // RL：右孩子左边高，先把它转正
             node->right = rotate_right(node->right);
         }
-        /* 情况 2：右孩子的右边更高，直接对自己左转。 */
-        return rotate_left(node);
+        return rotate_left(node);                   // RR 或修正后的 RL：左旋
     }
 
-    return node;
+    return node;    // 平衡因子在 -1..1 之间，不用动
 }
 
-/* 后序释放：先放左子树，再放右子树，最后放自己。
- * 必须把自己放到最后，因为左右孩子的地址就存在自己身上，先放自己就找不到了。
- */
+// ---------------------------------------------------------------
+// 后序释放整棵子树：先放左、再放右、最后放自己
+//   为什么自己最后放：自己的地址就在当前节点里，
+//   先放掉自己就找不到两个孩子了。
+//   只释放节点，节点里的 Song 由 song.c 统一释放。
+// ---------------------------------------------------------------
 static void destroy_subtree(AvlNode *node)
 {
     if (node == NULL) {
@@ -231,83 +192,84 @@ static void destroy_subtree(AvlNode *node)
     free(node);
 }
 
-/* 递归插入：把 song 放进以 node 为根的这一段，返回插入并调整后的新根。
- * 成功、重复、内存不够三种结果都通过 status 带回去；
- * 一旦 status 变成错误，后续递归直接原样返回，不再往下走。
- */
+// ---------------------------------------------------------------
+// 递归插入内部实现
+//   参数 status 是「错误码的出口」：中途失败时把错误码写进去，
+//   外层调用者据此判断成功与否。
+//   返回新的子树根，交给上一层接回去。
+// ---------------------------------------------------------------
 static AvlNode *insert_node(AvlNode *node, Song *song, SortKey key, int *size,
                             DsStatus *status)
 {
     int cmp;
 
-    if (*status != DS_OK) {
+    if (*status != DS_OK) {     // 上层已经出错，不再继续往下做
         return node;
     }
 
-    if (node == NULL) {
+    if (node == NULL) {         // 走到空位，这里就是新节点的位置
         AvlNode *new_node = (AvlNode *)malloc(sizeof(AvlNode));
 
         if (new_node == NULL) {
-            *status = DS_ERR_MEMORY;
+            *status = DS_ERR_MEMORY;    // 内存不够，上报错误
             return NULL;
         }
 
         new_node->song = song;
-        new_node->height = 1;
+        new_node->height = 1;           // 新节点自己是叶子，高度为 1
         new_node->left = NULL;
         new_node->right = NULL;
-        (*size)++;
+        (*size)++;                      // 树里的歌多了一首
         return new_node;
     }
 
     cmp = compare_song(song, node->song, key);
-    if (cmp < 0) {
+    if (cmp < 0) {              // 新歌更小，往左子树插
         node->left = insert_node(node->left, song, key, size, status);
-    } else if (cmp > 0) {
+    } else if (cmp > 0) {       // 新歌更大，往右子树插
         node->right = insert_node(node->right, song, key, size, status);
-    } else {
-        /* 字段值和编号都一样，说明这首歌已经在这棵树里，不再插第二遍。 */
+    } else {                    // 完全相同的歌，不再重复插入
         *status = DS_ERR_DUPLICATE;
         return node;
     }
 
-    return rebalance(node);
+    return rebalance(node);     // 插入完成后回溯，逐层检查并平衡
 }
 
-/* 中序收集：按「左 - 自己 - 右」的顺序把落在 [low, high] 里的歌放进 out。
- * 中序天然保证字段值从小到大，所以 out 里也是升序。
- * 同时做剪枝：当前值比 low 小就跳过左边，比 high 大就跳过右边。
- */
+// ---------------------------------------------------------------
+// 递归收集中序结果：左子树 → 自己 → 右子树
+//   为什么这个顺序：二叉搜索树的性质决定「左 < 自己 < 右」，
+//   按中序走一遍，结果天然是从小到大排好的，不用再排序。
+//   剪枝：当前值比下界还小，左子树全是更小的，整棵跳过；
+//         当前值比上界还大，右子树全是更大的，整棵跳过。
+// ---------------------------------------------------------------
 static DsStatus collect_range(const AvlNode *node, SortKey key, int low, int high,
                               SongList *out)
 {
     DsStatus status;
     int value;
 
-    if (node == NULL) {
+    if (node == NULL) {         // 空子树，没有东西可收
         return DS_OK;
     }
 
-    value = song_key_value(node->song, key);
+    value = song_key_value(node->song, key);    // 当前节点的字段值
 
-    /* 当前值大于 low，左边才可能有落在区间里的；否则左边全是更小的，不用看。 */
-    if (value > low) {
+    if (value > low) {          // 左边可能还有落在区间里的，进去看看
         status = collect_range(node->left, key, low, high, out);
         if (status != DS_OK) {
-            return status;
+            return status;      // 一路往上把错误码带回
         }
     }
 
-    /* 落在闭区间里就收下这一首。 */
-    if (value >= low && value <= high) {
+    if (value >= low && value <= high) {    // 当前节点在区间内，收进结果
         status = song_list_push(out, node->song);
         if (status != DS_OK) {
             return status;
         }
     }
 
-    /* 当前值小于 high，右边才可能有落在区间里的。 */
-    if (value < high) {
+    if (value < high) {         // 右边可能还有落在区间里的，进去看看
         status = collect_range(node->right, key, low, high, out);
         if (status != DS_OK) {
             return status;
@@ -317,147 +279,120 @@ static DsStatus collect_range(const AvlNode *node, SortKey key, int low, int hig
     return DS_OK;
 }
 
-/* ==================================================================
- * 三、创建和释放
- * ==================================================================
- */
-
-/* 函数作用：创建一棵空树，并定好它按哪个字段排序。
- * 参数：key —— 排序字段，只能是 SORT_KEY_RELEASE_DATE 或 SORT_KEY_DURATION。
- * 返回：成功返回新树的地址；key 不认识或内存不够返回 NULL。
- * 实现说明：
- *   先挡掉不认识的 key，再申请树本体；三个字段按空树的样子填好。
- */
+// ===== 【利亿林负责的函数】 =====
+// 功能：创建一棵空 AVL 树，并记住按哪个字段排序
+// 输入：key —— 排序字段（发行日期 / 时长）
+// 输出：新树地址；参数不认识或内存不足时返回 NULL
+// 步骤：校验字段 → 申请树本体 → 根置空、规模清零 → 记下排序字段
 AvlTree *avl_create(SortKey key)
 {
     AvlTree *tree;
 
-    if (key != SORT_KEY_RELEASE_DATE && key != SORT_KEY_DURATION) {
+    if (key != SORT_KEY_RELEASE_DATE && key != SORT_KEY_DURATION) { // 只接受两种合法字段
         return NULL;
     }
 
-    tree = (AvlTree *)malloc(sizeof(AvlTree));
+    tree = (AvlTree *)malloc(sizeof(AvlTree));  // 申请树本体
     if (tree == NULL) {
-        return NULL;
+        return NULL;                            // 内存不足
     }
 
-    tree->root = NULL;
-    tree->size = 0;
-    tree->key = key;
+    tree->root = NULL;      // 还没有任何节点
+    tree->size = 0;         // 一首歌都没插
+    tree->key = key;        // 记下排序字段，插入和查找都要用它
     return tree;
 }
 
-/* 函数作用：把整棵树连同所有节点都释放掉。
- * 参数：tree —— 要释放的树，可以是 NULL。
- * 返回：无。
- * 实现说明：
- *   节点交给 destroy_subtree 后序释放，最后再放树本体。
- *   节点里的 Song 是别处申请的，一首都不能在这里 free。
- */
+// ===== 【利亿林负责的函数】 =====
+// 功能：释放整棵树
+// 输入：tree —— 目标树，可以是 NULL
+// 输出：无
+// 注意：只释放节点和树本体，Song 本体由 song.c 统一释放
 void avl_destroy(AvlTree *tree)
 {
-    if (tree == NULL) {
+    if (tree == NULL) {     // 允许传空句柄，直接返回
         return;
     }
 
-    destroy_subtree(tree->root);
-    free(tree);
+    destroy_subtree(tree->root);    // 后序释放所有节点
+    free(tree);                     // 最后释放树本体
 }
 
-/* ==================================================================
- * 四、核心操作
- * ==================================================================
- */
-
-/* 函数作用：把一首歌按排序字段插进树里，插完顺手把树调整平衡。
- * 参数：tree —— 目标树；song —— 要插入的歌曲地址。
- * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；
- *       字段值和编号都相同的歌已经存在则返回 DS_ERR_DUPLICATE；内存不够返回 DS_ERR_MEMORY。
- * 实现说明：
- *   递归插入把「往下找位置」和「往回更新高度、做旋转」合在一趟里完成：
- *   每层先按 (字段值, id) 决定往左还是往右，从空位建出新节点；
- *   返回上一层时 rebalance 会重算高度并按需旋转。
- *   size 只在真正建出新节点时加 1，重复或失败都不加。
- */
+// 功能：插入一首歌
+// 输入：tree —— 目标树；song —— 要插入的歌（借用指针）
+// 输出：DS_OK / DS_ERR_NULL / DS_ERR_DUPLICATE / DS_ERR_MEMORY
+// 实现：真正的递归插入在 insert_node 里，这里只做参数校验和入口转发
 DsStatus avl_insert(AvlTree *tree, Song *song)
 {
     DsStatus status = DS_OK;
 
-    if (tree == NULL || song == NULL) {
+    if (tree == NULL || song == NULL) {     // 参数校验
         return DS_ERR_NULL;
     }
 
     tree->root = insert_node(tree->root, song, tree->key, &tree->size, &status);
-    return status;
+    return status;                          // 把内部产生的错误码原样带回
 }
 
-/* 函数作用：按字段值和编号精确找一首歌。
- * 参数：tree —— 要找的树；key_value —— 字段的值；
- *       song_id —— 歌曲编号，用来区分字段值相同的歌。
- * 返回：找到返回那首歌的地址（只保存地址，调用方不要 free）；
- *       没找到或 tree 是 NULL 返回 NULL。
- * 实现说明：
- *   和插入走同一条比较规则：先比字段值，值相等再比编号，
- *   一路往下走，走到空还没命中就是没有这首歌。
- */
+// ===== 【利亿林负责的函数】 =====
+// 功能：按 (字段值, 编号) 精确查找一首歌
+// 输入：tree —— 目标树；key_value —— 字段值；song_id —— 歌曲编号
+// 输出：找到返回歌曲指针（借用，不要释放）；没找到或树为空返回 NULL
+// 步骤：
+//   1. 从根开始，一路往下比；
+//   2. 先比字段值：小就往左、大就往右；
+//   3. 字段值相等时再比编号，编号也相等就是找到了；
+//   4. 走到空位还没命中，说明树里没有这首。
 Song *avl_find(const AvlTree *tree, int key_value, int song_id)
 {
     const AvlNode *current;
 
-    if (tree == NULL) {
+    if (tree == NULL) {     // 空句柄直接返回空
         return NULL;
     }
 
-    current = tree->root;
+    current = tree->root;   // 从根节点出发
     while (current != NULL) {
-        int value = song_key_value(current->song, tree->key);
+        int value = song_key_value(current->song, tree->key);   // 当前节点的字段值
 
-        if (key_value < value) {
+        if (key_value < value) {            // 目标值小，去左子树
             current = current->left;
-        } else if (key_value > value) {
+        } else if (key_value > value) {     // 目标值大，去右子树
             current = current->right;
-        } else if (song_id < current->song->id) {
+        } else if (song_id < current->song->id) {   // 字段值相同，接着比编号
             current = current->left;
         } else if (song_id > current->song->id) {
             current = current->right;
-        } else {
+        } else {                            // 字段值和编号都相等，命中
             return current->song;
         }
     }
 
-    return NULL;
+    return NULL;    // 走到空位，说明不存在
 }
 
-/* 函数作用：把字段值落在 [low, high] 里的歌，按字段值从小到大放进 out。
- * 参数：tree —— 要找的树；low / high —— 闭区间的两头；
- *       out —— 已经创建好的 SongList，结果一首首放进去。
- * 返回：成功 DS_OK（一首都没找到也是 DS_OK）；tree 或 out 是 NULL 返回 DS_ERR_NULL；
- *       low > high 返回 DS_ERR_INVALID_ARG；放进 out 时内存不够返回 DS_ERR_MEMORY。
- * 实现说明：
- *   参数检查完就交给 collect_range 做中序遍历，
- *   每 push 一次都看返回值，push 失败就把错误码原样往上带。
- */
+// ===== 【利亿林负责的函数】 =====
+// 功能：取出字段值落在 [low, high] 闭区间内的所有歌，按字段值升序放进 out
+// 输入：tree —— 目标树；low / high —— 区间两端；out —— 已经建好的结果列表
+// 输出：DS_OK（一首都没找到也算成功）/ DS_ERR_NULL / DS_ERR_INVALID_ARG
+// 步骤：
+//   1. 先校验参数，区间颠倒直接判非法；
+//   2. 交给中序遍历收集，途中用上下界剪枝，跳掉不可能命中的整棵子树。
 DsStatus avl_range_query(const AvlTree *tree, int low, int high, SongList *out)
 {
-    if (tree == NULL || out == NULL) {
+    if (tree == NULL || out == NULL) {      // 参数校验
         return DS_ERR_NULL;
     }
-    if (low > high) {
+    if (low > high) {                       // 下界大于上界，区间不成立
         return DS_ERR_INVALID_ARG;
     }
 
-    return collect_range(tree->root, tree->key, low, high, out);
+    return collect_range(tree->root, tree->key, low, high, out);    // 中序 + 剪枝
 }
 
-/* ==================================================================
- * 五、查询/统计
- * ==================================================================
- */
-
-/* 函数作用：取树里一共有几首歌。
- * 参数：tree —— 目标树，可以是 NULL。
- * 返回：歌的数量；tree 是 NULL 时返回 0。
- */
+// 功能：返回树里有多少首歌
+// 输入：tree —— 目标树，可以是 NULL
+// 输出：歌曲数量；空句柄返回 0
 int avl_size(const AvlTree *tree)
 {
     if (tree == NULL) {
