@@ -10,6 +10,11 @@ rem ==========================================================
 if /i "%~1"=="auto" (set "AUTO=1") else (set "AUTO=0")
 set "RC=0"
 
+rem --- switch console to UTF-8 so any Chinese compiler message shows correctly ---
+for /f "tokens=2 delims=:" %%c in ('chcp') do set "OLDCP=%%c"
+set "OLDCP=%OLDCP: =%"
+chcp 65001 >nul
+
 cd /d "%~dp0"
 if errorlevel 1 (
     echo [ERROR] Cannot enter script folder: %~dp0
@@ -78,6 +83,7 @@ echo   tests   : ctest --test-dir build
 echo   run     : double-click run.bat
 
 :end
+if defined OLDCP chcp %OLDCP% >nul
 if "%AUTO%"=="0" (
     echo.
     pause

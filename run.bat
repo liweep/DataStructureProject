@@ -6,6 +6,11 @@ rem  run.bat  -  one-click run for the music library program
 rem  Double-click this file. It builds first if not built yet.
 rem ==========================================================
 
+rem --- switch console to UTF-8 so the Chinese output shows correctly ---
+for /f "tokens=2 delims=:" %%c in ('chcp') do set "OLDCP=%%c"
+set "OLDCP=%OLDCP: =%"
+chcp 65001 >nul
+
 cd /d "%~dp0"
 if errorlevel 1 (
     echo [ERROR] Cannot enter script folder: %~dp0
@@ -36,5 +41,9 @@ if not "%EXITCODE%"=="0" (
     echo Non-zero code usually means data file load or init failed.
 )
 echo.
+
+rem --- restore original console code page ---
+if defined OLDCP chcp %OLDCP% >nul
+
 pause
 exit /b %EXITCODE%
