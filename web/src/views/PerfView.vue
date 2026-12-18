@@ -15,8 +15,12 @@ const live = ref<PerfLive | null>(null)
 const loading = ref(false)
 const history = ref<Record<string, PerfResult>>({})
 
-const AXIS = '#8b929d'
-const SPLIT = '#eef0f3'
+const AXIS = '#8d94a0'
+const SPLIT = '#f1f3f6'
+const PRIMARY = '#2f6bff'
+const GRAY = '#c3cbd6'
+const TEXT = '#12151a'
+const LINE = '#e8eaee'
 
 function avgOf(rows: PerfRow[], operation: string): number {
   return rows.find((row) => row.operation === operation)?.avgMs ?? 0
@@ -53,8 +57,8 @@ const liveOption = computed(() => {
     tooltip: {
       trigger: 'axis',
       backgroundColor: '#ffffff',
-      borderColor: '#e6e8ec',
-      textStyle: { color: '#15181d', fontSize: 12 },
+      borderColor: LINE,
+      textStyle: { color: TEXT, fontSize: 12 },
       valueFormatter: (value: number) => formatMs(value)
     },
     legend: {
@@ -62,7 +66,7 @@ const liveOption = computed(() => {
       right: 8,
       itemWidth: 10,
       itemHeight: 10,
-      textStyle: { color: '#495260', fontSize: 11 }
+      textStyle: { color: AXIS, fontSize: 11 }
     },
     xAxis: {
       type: 'category',
@@ -86,14 +90,14 @@ const liveOption = computed(() => {
         type: 'bar',
         barWidth: 16,
         data: pairs.map((pair) => avgOf(data, pair[1])),
-        itemStyle: { color: '#2563eb', borderRadius: [3, 3, 0, 0] }
+        itemStyle: { color: PRIMARY, borderRadius: [3, 3, 0, 0] }
       },
       {
         name: '线性',
         type: 'bar',
         barWidth: 16,
         data: pairs.map((pair) => avgOf(data, pair[2])),
-        itemStyle: { color: '#c3cbd6', borderRadius: [3, 3, 0, 0] }
+        itemStyle: { color: GRAY, borderRadius: [3, 3, 0, 0] }
       }
     ]
   }
@@ -117,7 +121,7 @@ const historyOption = computed(() => {
     tooltip: {
       trigger: 'axis',
       backgroundColor: '#ffffff',
-      borderColor: '#e6e8ec',
+      borderColor: LINE,
       textStyle: { color: '#15181d', fontSize: 12 }
     },
     legend: {
@@ -125,7 +129,7 @@ const historyOption = computed(() => {
       right: 8,
       itemWidth: 10,
       itemHeight: 10,
-      textStyle: { color: '#495260', fontSize: 11 }
+      textStyle: { color: AXIS, fontSize: 11 }
     },
     xAxis: {
       type: 'category',
@@ -161,8 +165,8 @@ const historyOption = computed(() => {
         smooth: true,
         symbolSize: 6,
         data: load,
-        lineStyle: { color: '#2563eb' },
-        itemStyle: { color: '#2563eb' }
+        lineStyle: { color: PRIMARY },
+        itemStyle: { color: PRIMARY }
       },
       {
         name: '内存',

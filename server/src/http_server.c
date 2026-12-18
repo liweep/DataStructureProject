@@ -1999,7 +1999,9 @@ static void handle_openapi(JsonBuf *buf)
         {"GET", "/api/perf", "perf_*.csv", "读取三档规模实测数据"},
         {"GET", "/api/perf/live", "当前数据集现场采集", "对已加载曲库实时跑一组基准"},
         {"GET", "/api/bench", "hash_find / avl_range_query 等", "实时对比索引与线性基线"},
-        {"GET", "/api/music/resolve", "酷我候选轮换 + 酷狗兜底", "按歌名/歌手解析在线音频地址"}
+        {"GET", "/api/music/resolve", "酷我候选轮换 + 酷狗兜底", "按歌名/歌手解析在线音频地址"},
+        {"GET", "/api/music/cover", "酷我专辑图字段", "按歌名/歌手取专辑封面直链"},
+        {"GET", "/api/music/lyric", "网易云搜索 + 歌词接口", "按歌名/歌手取 LRC 歌词"}
     };
     static const struct {
         const char *id;
@@ -2684,6 +2686,221 @@ static void handle_music_resolve(const Request *req, JsonBuf *buf)
     json_raw(buf, "}");
 }
 
+/* 按 marker 取一个 JSON 字符串值，并把 \n、\" 等转义还原（歌词里必然出现）。 */
+static int next_json_escaped(const char *body, size_t *offset, const char *marker,
+                             char *out, size_t size)
+{
+    const char *p;
+    size_t used = 0;
+
+    if (body == NULL || offset == NULL || out == NULL || size < 2) {
+        return 0;
+    }
+    p = strstr(body + *offset, marker);
+    if (p == NULL) {
+        return 0;
+    }
+    p += strlen(marker);
+
+    while (*p != '\0' && *p != '"') {
+        if (used + 1 >= size) {
+            return 0;
+        }
+        if (*p == '\\' && p[1] != '\0') {
+            p++;
+            if (*p == 'n') {
+                out[used++] = '\n';
+            } else if (*p == 'r') {
+                out[used++] = '\r';
+            } else if (*p == 't') {
+                out[used++] = '\t';
+            } else if (*p == 'u') {
+                /* \uXXXX：两个接口都返回原始 UTF-8，跳过转义即可 */
+                p++;
+                p += 4;
+                continue;
+            } else {
+                out[used++] = *p;
+            }
+            p++;
+            continue;
+        }
+        out[used++] = *p++;
+    }
+    if (*p != '"') {
+        return 0;
+    }
+    out[used] = '\0';
+    *offset = (size_t)(p - body) + 1;
+    return used > 0;
+}
+
+/* 酷我搜索结果里的指定字段，例如封面相对路径 web_albumpic_short。 */
+static int kuwo_field(const char *encoded, const char *marker, char *out, size_t size)
+{
+    char api_url[REMOTE_PATH_MAX + 256];
+    NetBuf body;
+    size_t offset = 0;
+    int ok;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://search.kuwo.cn/r.s?client=kt&all=%s&pn=0&rn=3&uid=794762570"
+             "&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1"
+             "&ft=music&encoding=utf8&rformat=json&vermerge=1&mobi=1",
+             encoded);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+    ok = next_json_escaped(body.data, &offset, marker, out, size);
+    net_free(&body);
+    return ok;
+}
+
+/* GET /api/music/cover?title=&artist=：返回专辑封面直链，由浏览器直接加载。 */
+static void handle_music_cover(const Request *req, JsonBuf *buf)
+{
+    char title[TEXT_MAX];
+    char artist[TEXT_MAX];
+    char keyword[TEXT_MAX * 2];
+    char encoded[TEXT_MAX * 6];
+    char short_path[TEXT_MAX];
+    char cover[MUSIC_URL_MAX];
+    const char *tail;
+
+    title[0] = '\0';
+    artist[0] = '\0';
+    query_string(req->query, "title", title, sizeof(title));
+    query_string(req->query, "artist", artist, sizeof(artist));
+    if (title[0] == '\0' && artist[0] == '\0') {
+        music_fail(buf, "缺少 title 或 artist 参数");
+        return;
+    }
+
+    if (title[0] == '\0') {
+        copy_text(keyword, sizeof(keyword), artist);
+    } else if (artist[0] == '\0') {
+        copy_text(keyword, sizeof(keyword), title);
+    } else {
+        snprintf(keyword, sizeof(keyword), "%s %s", title, artist);
+    }
+    url_encode(keyword, encoded, sizeof(encoded));
+
+    short_path[0] = '\0';
+    if (!kuwo_field(encoded, "\"web_albumpic_short\":\"", short_path, sizeof(short_path))) {
+        music_fail(buf, "没有找到封面");
+        return;
+    }
+    /* 字段形如 120/s4s0/93/1794217775.jpg，去掉尺寸前缀后换成 500 尺寸 */
+    tail = strchr(short_path, '/');
+    if (tail == NULL || tail[1] == '\0') {
+        music_fail(buf, "没有找到封面");
+        return;
+    }
+    snprintf(cover, sizeof(cover), "https://img1.kuwo.cn/star/albumcover/500/%s", tail + 1);
+
+    json_raw(buf, "{\"ok\":true,\"cover\":");
+    json_string(buf, cover);
+    json_raw(buf, "}");
+}
+
+/* 网易云搜索：取前几个候选 id（结果里第一个 id 往往是专辑，所以要多试几个）。 */
+static int netease_ids(const char *encoded, int *ids, int max)
+{
+    char api_url[REMOTE_PATH_MAX + 256];
+    NetBuf body;
+    const char *songs;
+    size_t offset = 0;
+    char text[32];
+    int count = 0;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://music.163.com/api/search/get/web?s=%s&type=1&limit=3&offset=0",
+             encoded);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+
+    songs = strstr(body.data, "\"songs\":[");
+    if (songs != NULL) {
+        offset = (size_t)(songs - body.data);
+        while (count < max
+               && next_json_text(body.data, &offset, "\"id\":", text, sizeof(text))) {
+            ids[count++] = (int)strtol(text, NULL, 10);
+        }
+    }
+    net_free(&body);
+    return count;
+}
+
+static int netease_lyric(int id, char *out, size_t size)
+{
+    char api_url[512];
+    NetBuf body;
+    size_t offset = 0;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://music.163.com/api/song/lyric?os=pc&id=%d&lv=-1&kv=-1&tv=-1", id);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+    out[0] = '\0';
+    next_json_escaped(body.data, &offset, "\"lyric\":\"", out, size);
+    net_free(&body);
+    /* 网易云对无版权/纯音乐返回 "[00:00.00]暂无歌词"，这种要当作没有，好换下一个候选 */
+    if (out[0] == '\0' || strchr(out, '[') == NULL || strstr(out, "暂无歌词") != NULL) {
+        return 0;
+    }
+    return 1;
+}
+
+/* GET /api/music/lyric?title=&artist=：返回 LRC 文本，前端逐行解析高亮。 */
+static void handle_music_lyric(const Request *req, JsonBuf *buf)
+{
+    char title[TEXT_MAX];
+    char artist[TEXT_MAX];
+    char keyword[TEXT_MAX * 2];
+    char encoded[TEXT_MAX * 6];
+    char lyric[8192];
+    int ids[6];
+    int count;
+    int i;
+
+    title[0] = '\0';
+    artist[0] = '\0';
+    query_string(req->query, "title", title, sizeof(title));
+    query_string(req->query, "artist", artist, sizeof(artist));
+    if (title[0] == '\0' && artist[0] == '\0') {
+        music_fail(buf, "缺少 title 或 artist 参数");
+        return;
+    }
+
+    if (title[0] == '\0') {
+        copy_text(keyword, sizeof(keyword), artist);
+    } else if (artist[0] == '\0') {
+        copy_text(keyword, sizeof(keyword), title);
+    } else {
+        snprintf(keyword, sizeof(keyword), "%s %s", title, artist);
+    }
+    url_encode(keyword, encoded, sizeof(encoded));
+
+    count = netease_ids(encoded, ids, 6);
+    for (i = 0; i < count; i++) {
+        if (netease_lyric(ids[i], lyric, sizeof(lyric))) {
+            json_raw(buf, "{\"ok\":true,\"lyric\":");
+            json_string(buf, lyric);
+            json_raw(buf, "}");
+            return;
+        }
+    }
+    music_fail(buf, "暂无歌词");
+}
+
 static const char *status_text(int status)
 {
     switch (status) {
@@ -2966,6 +3183,12 @@ static void dispatch_api(Server *sv, const Request *req, socket_handle fd)
         send_json(fd, 200, &buf);
     } else if (strcmp(path, "/api/music/resolve") == 0) {
         handle_music_resolve(req, &buf);
+        send_json(fd, 200, &buf);
+    } else if (strcmp(path, "/api/music/cover") == 0) {
+        handle_music_cover(req, &buf);
+        send_json(fd, 200, &buf);
+    } else if (strcmp(path, "/api/music/lyric") == 0) {
+        handle_music_lyric(req, &buf);
         send_json(fd, 200, &buf);
     } else if (strcmp(path, "/api/openapi") == 0) {
         handle_openapi(&buf);

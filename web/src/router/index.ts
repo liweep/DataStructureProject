@@ -8,7 +8,7 @@ const router = createRouter({
       path: '/',
       name: 'overview',
       component: () => import('@/views/OverviewView.vue'),
-      meta: { title: '概览' }
+      meta: { title: '发现' }
     },
     {
       path: '/songs',
@@ -26,7 +26,7 @@ const router = createRouter({
       path: '/topn',
       name: 'topn',
       component: () => import('@/views/TopNView.vue'),
-      meta: { title: 'Top-N 榜单' }
+      meta: { title: '榜单' }
     },
     {
       path: '/playlist',
@@ -51,6 +51,12 @@ const router = createRouter({
       name: 'api',
       component: () => import('@/views/ApiView.vue'),
       meta: { title: '接口' }
+    },
+    {
+      path: '/now-playing',
+      name: 'now-playing',
+      component: () => import('@/views/NowPlayingView.vue'),
+      meta: { title: '正在播放', fullscreen: true }
     },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]
