@@ -15,6 +15,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+/* 历史栈的初始容量；装满后 push 会把容量翻倍。 */
+#define HISTORY_INIT_CAPACITY 8
+
 /* 顺序栈：真正存歌的是 items 数组，size 是已存几首，capacity 是数组能存几首。 */
 struct History {
     Song **items;
@@ -66,24 +69,44 @@ struct History {
  */
 History *history_create(void)
 {
-    return NULL;
+    History *history;
+
+    history = (History *)malloc(sizeof(History));
+    if (history == NULL) {
+        return NULL;
+    }
+
+    history->items = (Song **)malloc(HISTORY_INIT_CAPACITY * sizeof(Song *));
+    if (history->items == NULL) {
+        free(history);
+        return NULL;
+    }
+
+    history->size = 0;
+    history->capacity = HISTORY_INIT_CAPACITY;
+    return history;
 }
 
 /* 函数作用：把栈用过的内存全部释放掉。
  * 参数：history —— 要释放的栈，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. history 是 NULL 就直接返回。
- * 2. free(history->items) 只放这个地址数组，里面的 Song 不要 free。
- * 3. 再 free(history) 放栈本体。
- * 写完把下面的空实现删掉。
+ * 实现说明：
+ *   只放地址数组和栈本体。数组里每首歌都属于公共层的 Song 数组，
+ *   由 song_store_free 统一释放，这里一首都不能放。
+ *   放完把三个字段清零，传 NULL 直接返回，
+ *   这样集成层初始化失败时逐个调用也不用额外判空。
  */
 void history_destroy(History *history)
 {
     if (history == NULL) {
         return;
     }
-    /* 这里还差：放掉 items 数组，再放栈本体。 */
+
+    free(history->items);
+    history->items = NULL;
+    history->size = 0;
+    history->capacity = 0;
+    free(history);
 }
 
 /* ==================================================================
