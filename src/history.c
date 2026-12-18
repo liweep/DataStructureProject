@@ -117,19 +117,35 @@ void history_destroy(History *history)
 /* 函数作用：把一首歌压到栈顶，也就是「现在开始播这首」。
  * 参数：history —— 目标栈；song —— 这首歌的地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；扩大数组失败返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. history 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. 如果 size == capacity（已经存满），把容量扩大一倍：
- *    用 realloc 扩 items，结果先存到临时变量，确认不是 NULL 再赋回去。
- * 3. realloc 失败返回 DS_ERR_MEMORY，原来栈里的内容还能照常用。
- * 4. 成功后把 items[size] = song，size 加 1，返回 DS_OK。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   先看还有没有空格子，没有就扩容，扩完再放。
+ *   扩容用 realloc，结果一定要先存到临时变量：
+ *   直接写 items = realloc(...) 的话，一旦返回 NULL，原来的地址就丢了，
+ *   整栈数据都找不回来，而 realloc 失败时原内存其实还在。
+ *   扩容失败直接返回 DS_ERR_MEMORY，此时 size 和 items 都没变，栈还能照常用。
+ *   放进去的是地址，栈顶就是 items[size-1]。
  */
 DsStatus history_push(History *history, Song *song)
 {
-    (void)history;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    if (history == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    if (history->size >= history->capacity) {
+        int new_capacity = history->capacity * 2;
+        Song **new_items = (Song **)realloc(history->items,
+                                            (size_t)new_capacity * sizeof(Song *));
+
+        if (new_items == NULL) {
+            return DS_ERR_MEMORY;
+        }
+        history->items = new_items;
+        history->capacity = new_capacity;
+    }
+
+    history->items[history->size] = song;
+    history->size++;
+    return DS_OK;
 }
 
 /* 函数作用：把栈顶那首（当前歌曲）拿掉，用来「回到上一首」。
