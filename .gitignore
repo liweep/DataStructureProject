@@ -24,3 +24,4 @@ results/
 # Keep small sample data, ignore large generated CSV
 data/*.csv
 !data/sample_songs.csv
+*.zip

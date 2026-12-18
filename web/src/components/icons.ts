@@ -15,6 +15,7 @@ const icons = {
   plug: ['M9 3v6', 'M15 3v6', 'M6 9h12v3a6 6 0 0 1-12 0z', 'M12 18v3'],
   refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 5v6h-6'],
   play: ['M8 5l11 7-11 7z'],
+  pause: ['M9 5v14', 'M15 5v14'],
   plus: ['M12 5v14', 'M5 12h14'],
   trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
