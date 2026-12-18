@@ -217,21 +217,55 @@ DsStatus heap_push(Heap *heap, Song *song)
  * 参数：heap —— 目标堆。
  * 返回：拿出那首歌的地址（只保存地址，调用方不要 free）；
  *       堆是空的或者 heap 是 NULL 返回 NULL。
- * 写的时候按下面步骤：
- * 1. heap 是 NULL 或 size == 0，返回 NULL。
- * 2. 先把 items[0] 记到一个临时变量 top，最后要返回它。
- * 3. 把最后一首 items[size-1] 搬到 items[0]，size 减 1。
- * 4. 往下调整。从 i = 0 开始，一直做下面三件事：
- *    a) 算出左孩子 2*i+1、右孩子 2*i+2；
- *    b) 在孩子里挑出更大的那个，注意下标不能超过 size-1；一个孩子都没有就停；
- *    c) 这个孩子比 items[i] 更大就交换，i 换成孩子的下标继续往下比；否则停。
- * 5. 返回 top。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   顺序很关键，必须按下面这个次序，否则最后一首会被弄丢：
+ *     1) 先把堆顶 items[0] 存到 top，这个最后要返回；
+ *     2) 再把最后一首 items[size-1] 搬到 items[0]；
+ *     3) 最后 size 减 1，此时刚搬上来的那首还在有效范围内。
+ *   搬完之后从 0 号位往下沉：每次从左右孩子里挑一个更大的，
+ *   比它小就交换并继续往下，否则停。
  */
 Song *heap_pop(Heap *heap)
 {
-    (void)heap;
-    return NULL;
+    Song *top;
+    int i;
+
+    if (heap == NULL || heap->size == 0) {
+        return NULL;
+    }
+
+    top = heap->items[0];
+    heap->items[0] = heap->items[heap->size - 1];
+    heap->size--;
+
+    i = 0;
+    for (;;) {
+        int left = 2 * i + 1;
+        int right = 2 * i + 2;
+        int bigger;
+
+        /* 左孩子越界，说明一个孩子都没有，已经到底了。 */
+        if (left >= heap->size) {
+            break;
+        }
+
+        /* 先假设左孩子更大，再看右孩子是否存在且确实更大。 */
+        bigger = left;
+        if (right < heap->size
+            && heap_song_greater(heap->items[right], heap->items[left], heap->key)) {
+            bigger = right;
+        }
+
+        /* 孩子不比当前节点大，说明位置已经合适。 */
+        if (!heap_song_greater(heap->items[bigger], heap->items[i], heap->key)) {
+            break;
+        }
+
+        heap_swap(heap->items, i, bigger);
+        i = bigger;
+    }
+
+    return top;
 }
 
 /* 函数作用：从 songs 里挑出最大的前 n 首，按从大到小放进 out。
