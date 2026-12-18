@@ -23,7 +23,7 @@ const timeText = computed(() => clock(player.elapsed))
 const totalText = computed(() => clock(player.duration))
 
 const seekStyle = computed(() => ({
-  background: `linear-gradient(to right, var(--primary) ${player.progress}%, var(--line) ${player.progress}%)`
+  background: `linear-gradient(90deg, var(--primary) 0%, var(--accent) ${player.progress}%, var(--line) ${player.progress}%)`
 }))
 
 function onSeek(event: Event) {

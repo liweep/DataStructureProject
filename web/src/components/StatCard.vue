@@ -23,6 +23,8 @@ withDefaults(
 
 <style scoped>
 .stat {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -31,6 +33,19 @@ withDefaults(
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+}
+
+/* 右上角柔光，卡片不再是一块纯白 */
+.stat::after {
+  content: "";
+  position: absolute;
+  right: -36px;
+  top: -46px;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(47, 107, 255, 0.1), transparent 70%);
+  pointer-events: none;
 }
 
 .stat-label {
@@ -48,6 +63,10 @@ withDefaults(
   font-size: 22px;
   font-weight: 600;
   color: var(--text);
+  background: linear-gradient(135deg, #12151a 15%, #2f6bff 130%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .stat-unit {

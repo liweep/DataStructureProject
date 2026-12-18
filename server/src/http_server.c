@@ -2852,8 +2852,9 @@ static int netease_lyric(int id, char *out, size_t size)
     out[0] = '\0';
     next_json_escaped(body.data, &offset, "\"lyric\":\"", out, size);
     net_free(&body);
-    /* 网易云对无版权/纯音乐返回 "[00:00.00]暂无歌词"，这种要当作没有，好换下一个候选 */
-    if (out[0] == '\0' || strchr(out, '[') == NULL || strstr(out, "暂无歌词") != NULL) {
+    /* 网易云对无版权/纯音乐返回 "[00:00.00]暂无歌词"，这种要当作没有，好换下一个候选；
+       没有时间轴的纯文本歌词也接受，前端会按静态文本展示 */
+    if (out[0] == '\0' || strstr(out, "暂无歌词") != NULL) {
         return 0;
     }
     return 1;

@@ -8,6 +8,7 @@ defineProps<{
   status: 'idle' | 'ok' | 'none'
   title: string
   artist: string
+  timed: boolean
 }>()
 </script>
 
@@ -21,7 +22,7 @@ defineProps<{
       <span class="muted">可在 QQ 音乐查看完整歌词</span>
     </div>
 
-    <div v-else class="lyrics-viewport">
+    <div v-else-if="timed" class="lyrics-viewport">
       <div
         class="lyrics-track"
         :style="{ transform: `translateY(${-Math.max(0, activeIndex) * 34}px)` }"
@@ -35,6 +36,10 @@ defineProps<{
           {{ line.text }}
         </p>
       </div>
+    </div>
+
+    <div v-else class="lyrics-plain">
+      <p v-for="(line, index) in lines" :key="index" class="lyrics-line">{{ line.text }}</p>
     </div>
   </div>
 </template>

@@ -14,7 +14,7 @@ import { gradientOf } from '@/utils/palette'
 
 const player = usePlayerStore()
 const router = useRouter()
-const { lines, activeIndex, loading, status, load } = useLyrics()
+const { lines, timed, activeIndex, loading, status, load } = useLyrics()
 
 const cover = computed(() =>
   player.current ? coverUrl(player.current.title, player.current.artist) : ''
@@ -33,7 +33,7 @@ function clock(seconds: number): string {
 }
 
 const seekStyle = computed(() => ({
-  background: `linear-gradient(to right, var(--primary) ${player.progress}%, rgba(18, 21, 26, 0.14) ${player.progress}%)`
+  background: `linear-gradient(90deg, var(--primary) 0%, var(--accent) ${player.progress}%, rgba(18, 21, 26, 0.14) ${player.progress}%)`
 }))
 
 function onSeek(event: Event) {
@@ -87,6 +87,7 @@ watch(
           :status="status"
           :title="player.current.title"
           :artist="player.current.artist"
+          :timed="timed"
         />
       </div>
     </div>

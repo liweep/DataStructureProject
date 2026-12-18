@@ -13,7 +13,7 @@ const props = withDefaults(
     rounded?: boolean
     spinning?: boolean
   }>(),
-  { artist: '', src: '', size: 44, rounded: true, spinning: false }
+  { artist: '', src: '', size: 44, rounded: false, spinning: false }
 )
 
 const broken = ref(false)
@@ -26,10 +26,13 @@ const style = computed(() => {
     background: showImage.value ? 'var(--surface-3)' : gradientOf(props.title + props.artist)
   }
 
-  /* size 为 0 时交给父级 CSS 决定尺寸（黑胶唱片等自适应场景） */
+  /* size 为 0 时交给父级决定宽度：撑满并保持 1:1（卡片、黑胶都适用） */
   if (props.size > 0) {
     base.width = `${props.size}px`
     base.height = `${props.size}px`
+  } else {
+    base.width = '100%'
+    base.aspectRatio = '1'
   }
   return base
 })
