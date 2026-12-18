@@ -59,3 +59,14 @@ target_compile_definitions(test_integration PRIVATE
 add_executable(gen_songs tools/gen_songs.c)
 target_include_directories(gen_songs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(gen_songs PRIVATE ${DS_WARNING_OPTIONS})
+
+# 性能基准：perf_bench <输入CSV> <输出CSV>
+# 需要链接各模块，因为它要调用 hash_find、trie_prefix_search、heap_top_n 等接口。
+add_executable(perf_bench tools/perf_bench.c ${DS_MODULE_SOURCES})
+target_include_directories(perf_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_options(perf_bench PRIVATE ${DS_WARNING_OPTIONS})
+
+# Windows 下 perf_bench 用 QueryPerformanceCounter 计时，需要链接系统库。
+if(WIN32)
+    target_link_libraries(perf_bench PRIVATE winmm)
+endif()
