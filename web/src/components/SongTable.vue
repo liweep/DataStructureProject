@@ -8,10 +8,10 @@ withDefaults(
     songs: Song[]
     showIndex?: boolean
     activeId?: number | null
-    compact?: boolean
     emptyText?: string
+    showId?: boolean
   }>(),
-  { showIndex: false, activeId: null, compact: false, emptyText: '暂无数据' }
+  { showIndex: false, activeId: null, emptyText: '暂无数据', showId: true }
 )
 
 const emit = defineEmits<{
@@ -26,13 +26,13 @@ const emit = defineEmits<{
     <table class="table">
       <thead>
         <tr>
-          <th v-if="showIndex" class="index-col">#</th>
+          <th v-if="showIndex" class="col-index">#</th>
           <th>歌曲</th>
-          <th class="hide-sm">歌手</th>
-          <th class="right hide-sm">发行日期</th>
+          <th>歌手</th>
+          <th class="right">发行日期</th>
           <th class="right">时长</th>
-          <th class="right id-col">编号</th>
-          <th class="actions-col"></th>
+          <th v-if="showId" class="right">编号</th>
+          <th class="col-actions"></th>
         </tr>
       </thead>
       <tbody>
@@ -42,22 +42,15 @@ const emit = defineEmits<{
           :class="{ active: activeId === song.id }"
           @click="emit('select', song)"
         >
-          <td v-if="showIndex" class="index-col mono">{{ index + 1 }}</td>
-          <td>
-            <span class="cell-title">{{ song.title }}</span>
-            <span v-if="compact" class="cell-sub">{{ song.artist }}</span>
-          </td>
-          <td class="hide-sm dim">{{ song.artist }}</td>
-          <td class="right hide-sm mono dim">{{ formatDate(song.releaseDate) }}</td>
+          <td v-if="showIndex" class="col-index mono">{{ index + 1 }}</td>
+          <td class="cell-title">{{ song.title }}</td>
+          <td class="dim">{{ song.artist }}</td>
+          <td class="right mono dim">{{ formatDate(song.releaseDate) }}</td>
           <td class="right mono">{{ formatDuration(song.durationSec) }}</td>
-          <td class="right mono id-col">{{ song.id }}</td>
-          <td class="actions-col">
+          <td v-if="showId" class="right mono dim">{{ song.id }}</td>
+          <td class="col-actions">
             <div class="row-actions">
-              <button
-                class="btn icon small"
-                title="加入播放列表"
-                @click.stop="emit('add', song)"
-              >
+              <button class="btn icon small" title="加入播放列表" @click.stop="emit('add', song)">
                 <AppIcon name="plus" :size="13" />
               </button>
               <button class="btn icon small" title="播放" @click.stop="emit('play', song)">
@@ -67,11 +60,8 @@ const emit = defineEmits<{
           </td>
         </tr>
         <tr v-if="songs.length === 0">
-          <td :colspan="showIndex ? 7 : 6">
-            <div class="empty">
-              <strong>{{ emptyText }}</strong>
-              <span>调整筛选条件或换一个关键词试试</span>
-            </div>
+          <td :colspan="showId ? 7 : 6">
+            <div class="empty">{{ emptyText }}</div>
           </td>
         </tr>
       </tbody>
@@ -80,30 +70,13 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.index-col {
-  width: 52px;
+.col-index {
+  width: 50px;
   color: var(--muted);
 }
 
-.id-col {
-  width: 86px;
-  color: var(--muted);
-}
-
-.actions-col {
-  width: 92px;
-}
-
-.row-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-  opacity: 0;
-  transition: opacity 0.16s ease;
-}
-
-tr:hover .row-actions {
-  opacity: 1;
+.col-actions {
+  width: 84px;
 }
 
 .table tbody tr {
@@ -111,8 +84,29 @@ tr:hover .row-actions {
 }
 
 @media (max-width: 860px) {
-  .hide-sm {
+  .table th:nth-child(2),
+  .table td:nth-child(2),
+  .table th:nth-child(3),
+  .table td:nth-child(3),
+  .table th:nth-child(4),
+  .table td:nth-child(4) {
     display: none;
+  }
+
+  .col-actions {
+    width: 70px;
+  }
+
+  .table td.col-actions {
+    padding: 8px 6px;
+  }
+
+  .row-actions {
+    gap: 4px;
+  }
+
+  .cell-title {
+    max-width: 150px;
   }
 }
 </style>

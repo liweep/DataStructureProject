@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { api, ApiError } from '@/api/client'
 import type { Song } from '@/api/types'
@@ -17,6 +17,11 @@ const positionInput = ref('0')
 const keyword = ref('')
 const candidates = ref<Song[]>([])
 const searching = ref(false)
+
+const totalMinutes = computed(() => {
+  const seconds = player.playlist.reduce((sum, song) => sum + song.durationSec, 0)
+  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
+})
 
 onMounted(() => {
   void player.refreshPlaylist()
@@ -57,79 +62,75 @@ async function search() {
     searching.value = false
   }
 }
-
-function totalDuration(songs: Song[]): string {
-  const seconds = songs.reduce((sum, song) => sum + song.durationSec, 0)
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) {
-    return `${minutes} 分 ${seconds % 60} 秒`
-  }
-  return `${Math.floor(minutes / 60)} 时 ${minutes % 60} 分`
-}
 </script>
 
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
-        <h1>播放列表</h1>
-        <p>
-          双向链表维护的播放队列：头尾追加与已知节点删除都是 O(1)，同一首歌允许重复加入。
-          每个节点只借用歌曲指针，不复制数据。
-        </p>
-      </div>
-      <div class="head-actions">
-        <button class="btn" :disabled="player.busy || player.playlist.length === 0" @click="player.playAll(player.playlist)">
-          <AppIcon name="play" :size="14" />
-          全部播放
-        </button>
-        <button
-          class="btn danger"
-          :disabled="player.busy || player.playlist.length === 0"
-          @click="player.clearPlaylist()"
-        >
-          <AppIcon name="trash" :size="14" />
-          清空
-        </button>
-      </div>
-    </div>
+    <div class="split">
+      <PanelBox :hint="`${player.playlist.length} 首 · ${totalMinutes}`">
+        <template #actions>
+          <button
+            class="btn small"
+            :disabled="player.busy || player.playlist.length === 0"
+            @click="player.playAll(player.playlist)"
+          >
+            全部播放
+          </button>
+          <button
+            class="btn small danger"
+            :disabled="player.busy || player.playlist.length === 0"
+            @click="player.clearPlaylist()"
+          >
+            清空
+          </button>
+        </template>
 
-    <div class="playlist-grid">
-      <PanelBox title="队列内容" :hint="`${player.playlist.length} 首 · ${totalDuration(player.playlist)}`">
-        <div v-if="player.playlist.length" class="queue">
-          <div v-for="(song, index) in player.playlist" :key="`${song.id}-${index}`" class="queue-item">
-            <span class="queue-index mono">{{ index + 1 }}</span>
-            <div class="queue-main">
-              <span class="queue-title">{{ song.title }}</span>
-              <span class="queue-sub">
-                {{ song.artist }} · {{ formatDate(song.releaseDate) }} ·
-                {{ formatDuration(song.durationSec) }}
-              </span>
-            </div>
-            <span class="queue-id mono">#{{ song.id }}</span>
-            <div class="queue-actions">
-              <button class="btn icon small" title="播放" @click="player.play(song.id)">
-                <AppIcon name="play" :size="13" />
-              </button>
-              <button
-                class="btn icon small"
-                title="从列表移除"
-                @click="player.removeFromPlaylist(song.id)"
-              >
-                <AppIcon name="trash" :size="13" />
-              </button>
-            </div>
-          </div>
-        </div>
-        <div v-else class="empty">
-          <strong>播放列表还是空的</strong>
-          <span>在右侧按编号添加，或从曲库/榜单点「+」加入</span>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-rank">#</th>
+                <th>歌曲</th>
+                <th class="right">时长</th>
+                <th class="right">编号</th>
+                <th class="col-actions"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(song, index) in player.playlist" :key="`${song.id}-${index}`">
+                <td class="col-rank mono">{{ index + 1 }}</td>
+                <td>
+                  <span class="cell-title">{{ song.title }}</span>
+                  <span class="cell-sub">{{ song.artist }} · {{ formatDate(song.releaseDate) }}</span>
+                </td>
+                <td class="right mono">{{ formatDuration(song.durationSec) }}</td>
+                <td class="right mono dim">{{ song.id }}</td>
+                <td class="col-actions">
+                  <div class="row-actions">
+                    <button class="btn icon small" title="播放" @click="player.play(song.id)">
+                      <AppIcon name="play" :size="13" />
+                    </button>
+                    <button
+                      class="btn icon small"
+                      title="移除"
+                      @click="player.removeFromPlaylist(song.id)"
+                    >
+                      <AppIcon name="trash" :size="13" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="player.playlist.length === 0">
+                <td colspan="5"><div class="empty">播放列表为空</div></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </PanelBox>
 
-      <div class="side-stack">
-        <PanelBox title="按编号加入" hint="append / insert">
-          <div class="stack-form">
+      <div class="stack-col">
+        <PanelBox title="按编号添加">
+          <div class="form">
             <div class="field">
               <label>歌曲编号</label>
               <input
@@ -140,27 +141,25 @@ function totalDuration(songs: Song[]): string {
               />
             </div>
             <button class="btn primary" :disabled="player.busy" @click="addById()">
-              <AppIcon name="plus" :size="14" />
+              <AppIcon name="plus" :size="13" />
               追加到末尾
             </button>
-            <div class="insert-row">
+            <div class="insert">
               <div class="field">
-                <label>插入位置（0 起）</label>
+                <label>位置（0 起）</label>
                 <input v-model="positionInput" class="input mono" />
               </div>
-              <button class="btn" :disabled="player.busy" @click="insertAt">
-                插入
-              </button>
+              <button class="btn" :disabled="player.busy" @click="insertAt">插入</button>
             </div>
           </div>
         </PanelBox>
 
-        <PanelBox title="搜索并加入" hint="线性关键词过滤">
-          <div class="search-row">
+        <PanelBox title="搜索添加">
+          <div class="search">
             <input
               v-model="keyword"
               class="input"
-              placeholder="歌名或歌手关键词"
+              placeholder="歌名或歌手"
               @keyup.enter="search"
             />
             <button class="btn" :disabled="searching" @click="search">搜索</button>
@@ -168,13 +167,12 @@ function totalDuration(songs: Song[]): string {
           <div v-if="candidates.length" class="candidates">
             <div v-for="song in candidates" :key="song.id" class="candidate">
               <div class="candidate-main">
-                <span class="candidate-title">{{ song.title }}</span>
-                <span class="candidate-sub mono">#{{ song.id }} · {{ formatDuration(song.durationSec) }}</span>
+                <span class="cell-title">{{ song.title }}</span>
+                <span class="cell-sub">{{ song.artist }} · {{ formatDuration(song.durationSec) }}</span>
               </div>
               <button class="btn small" @click="player.addToPlaylist(song.id)">加入</button>
             </div>
           </div>
-          <div v-else class="muted small-note">输入关键词检索，最多返回 8 条结果。</div>
         </PanelBox>
       </div>
     </div>
@@ -182,107 +180,37 @@ function totalDuration(songs: Song[]): string {
 </template>
 
 <style scoped>
-.playlist-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
-  align-items: start;
-}
-
-.side-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.queue {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.queue-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 10px;
-  border-radius: 10px;
-  transition: background 0.16s ease;
-}
-
-.queue-item:hover {
-  background: rgba(255, 255, 255, 0.035);
-}
-
-.queue-index {
-  width: 26px;
-  flex: none;
-  font-size: 11.5px;
-  color: var(--muted);
-  text-align: right;
-}
-
-.queue-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.queue-title {
-  font-size: 13.5px;
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.queue-sub {
-  font-size: 11.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.queue-id {
-  font-size: 11.5px;
+.col-rank {
+  width: 50px;
   color: var(--muted);
 }
 
-.queue-actions {
-  display: flex;
-  gap: 6px;
-  opacity: 0;
-  transition: opacity 0.16s ease;
+.col-actions {
+  width: 84px;
 }
 
-.queue-item:hover .queue-actions {
-  opacity: 1;
-}
-
-.stack-form {
+.form {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.insert-row {
+.insert {
   display: flex;
   gap: 8px;
   align-items: flex-end;
 }
 
-.insert-row .field {
+.insert .field {
   flex: 1;
 }
 
-.search-row {
+.search {
   display: flex;
   gap: 8px;
 }
 
-.search-row .input {
+.search .input {
   flex: 1;
 }
 
@@ -290,48 +218,23 @@ function totalDuration(songs: Song[]): string {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .candidate {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 8px;
-  border-radius: 9px;
+  padding: 6px 4px;
+  border-bottom: 1px solid #f1f2f4;
 }
 
-.candidate:hover {
-  background: rgba(255, 255, 255, 0.035);
+.candidate:last-child {
+  border-bottom: none;
 }
 
 .candidate-main {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.candidate-title {
-  font-size: 12.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.candidate-sub {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.small-note {
-  margin-top: 10px;
-  font-size: 11.5px;
-}
-
-@media (max-width: 1180px) {
-  .playlist-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

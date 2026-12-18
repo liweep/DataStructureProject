@@ -6,7 +6,7 @@ import { formatMs, speedupText } from '@/utils/format'
 interface BarItem {
   label: string
   ms: number
-  tone?: 'gold' | 'mint' | 'violet'
+  tone?: 'primary' | 'gray'
 }
 
 const props = defineProps<{ items: BarItem[]; note?: string }>()
@@ -18,7 +18,7 @@ function width(item: BarItem): string {
     return '2%'
   }
   const ratio = Math.log10(1 + item.ms) / Math.log10(1 + maxValue.value)
-  return `${Math.max(6, Math.min(100, ratio * 100))}%`
+  return `${Math.max(4, Math.min(100, ratio * 100))}%`
 }
 
 const speedup = computed(() => {
@@ -35,24 +35,13 @@ const speedup = computed(() => {
     <div v-for="item in items" :key="item.label" class="bar-row">
       <span class="bar-label">{{ item.label }}</span>
       <div class="bar-track">
-        <div class="bar-fill" :class="item.tone" :style="{ width: width(item) }" />
+        <div class="bar-fill" :class="item.tone === 'gray' ? 'gray' : ''" :style="{ width: width(item) }" />
       </div>
       <span class="bar-value">{{ formatMs(item.ms) }}</span>
     </div>
     <div v-if="speedup || note" class="bar-note">
-      <span v-if="speedup" class="tag gold">{{ items[0].label }} {{ speedup }}</span>
-      <span v-if="note" class="muted">{{ note }}</span>
+      <span v-if="speedup" class="tag blue">{{ items[0].label }} {{ speedup }}</span>
+      <span v-if="note">{{ note }}</span>
     </div>
   </div>
 </template>
-
-<style scoped>
-.bar-note {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  padding-top: 2px;
-}
-</style>
