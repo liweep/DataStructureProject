@@ -1553,6 +1553,199 @@ static void handle_perf(Server *sv, const Request *req, JsonBuf *buf)
     json_raw(buf, "]}");
 }
 
+static void perf_row(JsonBuf *buf, int *first, const char *case_name, const char *operation,
+                     double avg_ms, double memory_kb, int repeat, int scale)
+{
+    if (!*first) {
+        json_raw(buf, ",");
+    }
+    *first = 0;
+    json_raw(buf, "{\"case\":");
+    json_string(buf, case_name);
+    json_raw(buf, ",\"scale\":");
+    json_int(buf, scale);
+    json_raw(buf, ",\"operation\":");
+    json_string(buf, operation);
+    json_raw(buf, ",\"avgMs\":");
+    json_double(buf, avg_ms, 5);
+    json_raw(buf, ",\"memoryKb\":");
+    json_double(buf, memory_kb, 1);
+    json_raw(buf, ",\"repeat\":");
+    json_int(buf, repeat);
+    json_raw(buf, "}");
+}
+
+/* 在当前已加载的数据集上现场采集一组指标，供性能页实时展示。 */
+static void handle_perf_live(Server *sv, JsonBuf *buf)
+{
+    const int samples = 200;
+    const int repeat = 5;
+    int i;
+    int first = 1;
+    int hits = 0;
+    double started;
+    double hash_ms;
+    double linear_ms;
+    double trie_ms = 0;
+    double trie_linear_ms = 0;
+    double avl_ms = 0;
+    double avl_linear_ms = 0;
+    double heap10 = 0;
+    double sort10 = 0;
+    double heap_all = 0;
+    double sort_all = 0;
+    double memory_kb;
+    time_t stamp = time(NULL);
+    struct tm local;
+    char clock_text[32];
+
+#ifdef _WIN32
+    localtime_s(&local, &stamp);
+#else
+    local = *localtime(&stamp);
+#endif
+    strftime(clock_text, sizeof(clock_text), "%Y-%m-%d %H:%M:%S", &local);
+
+    /* 编号查找：哈希 vs 线性 */
+    started = now_ms();
+    for (i = 0; i < samples; i++) {
+        int index = (int)((long)i * sv->count / samples);
+
+        if (hash_find(sv->hash, sv->refs[index]->id) != NULL) {
+            hits++;
+        }
+    }
+    hash_ms = (now_ms() - started) / (double)samples;
+
+    started = now_ms();
+    for (i = 0; i < samples; i++) {
+        int index = (int)((long)i * sv->count / samples);
+
+        (void)linear_find_id(sv, sv->refs[index]->id);
+    }
+    linear_ms = (now_ms() - started) / (double)samples;
+
+    /* 前缀检索：Trie vs 线性 */
+    for (i = 0; i < repeat; i++) {
+        SongList out;
+
+        if (song_list_init(&out) != DS_OK) {
+            break;
+        }
+        started = now_ms();
+        (void)trie_prefix_search(sv->title_trie, "爱情", &out);
+        trie_ms += now_ms() - started;
+        song_list_free(&out);
+
+        if (song_list_init(&out) != DS_OK) {
+            break;
+        }
+        started = now_ms();
+        (void)linear_prefix(sv, "爱情", &out);
+        trie_linear_ms += now_ms() - started;
+        song_list_free(&out);
+    }
+
+    /* 区间筛选：窄区间，AVL vs 线性 */
+    for (i = 0; i < repeat; i++) {
+        SongList out;
+
+        if (song_list_init(&out) != DS_OK) {
+            break;
+        }
+        started = now_ms();
+        (void)avl_range_query(sv->date_tree, 20250101, 20250131, &out);
+        avl_ms += now_ms() - started;
+        song_list_free(&out);
+
+        if (song_list_init(&out) != DS_OK) {
+            break;
+        }
+        started = now_ms();
+        (void)linear_filter(sv, SORT_KEY_RELEASE_DATE, 20250101, 20250131, &out);
+        avl_linear_ms += now_ms() - started;
+        song_list_free(&out);
+    }
+
+    /* Top-N：取前 10 */
+    for (i = 0; i < repeat; i++) {
+        SongList out;
+
+        if (song_list_init(&out) != DS_OK) {
+            break;
+        }
+        started = now_ms();
+        (void)heap_top_n(sv->refs, sv->count, 10, SORT_KEY_DURATION, &out);
+        heap10 += now_ms() - started;
+        song_list_free(&out);
+
+        if (song_list_init(&out) != DS_OK) {
+            break;
+        }
+        started = now_ms();
+        (void)full_sort_top_n(sv->refs, sv->count, 10, SORT_KEY_DURATION, &out);
+        sort10 += now_ms() - started;
+        song_list_free(&out);
+    }
+
+    /* Top-N：取全部（单次即可，代价较大） */
+    {
+        SongList out;
+
+        if (song_list_init(&out) == DS_OK) {
+            started = now_ms();
+            (void)heap_top_n(sv->refs, sv->count, sv->count, SORT_KEY_DURATION, &out);
+            heap_all = now_ms() - started;
+            song_list_free(&out);
+        }
+        if (song_list_init(&out) == DS_OK) {
+            started = now_ms();
+            (void)full_sort_top_n(sv->refs, sv->count, sv->count, SORT_KEY_DURATION, &out);
+            sort_all = now_ms() - started;
+            song_list_free(&out);
+        }
+    }
+
+    memory_kb = (double)((size_t)sv->count * (sizeof(Song) + sizeof(Song *))) / 1024.0;
+
+    json_raw(buf, "{\"dataset\":");
+    json_string(buf, sv->dataset);
+    json_raw(buf, ",\"count\":");
+    json_int(buf, sv->count);
+    json_raw(buf, ",\"at\":");
+    json_string(buf, clock_text);
+    json_raw(buf, ",\"loadMs\":");
+    json_double(buf, sv->load_ms, 3);
+    json_raw(buf, ",\"items\":[");
+
+    perf_row(buf, &first, "load_csv", "song_store_load_csv", sv->load_ms, memory_kb, 1,
+             sv->count);
+    perf_row(buf, &first, "hash_vs_linear", "hash_find", hash_ms, memory_kb, samples,
+             sv->count);
+    perf_row(buf, &first, "hash_vs_linear", "linear_search", linear_ms, memory_kb, samples,
+             sv->count);
+    perf_row(buf, &first, "trie_vs_linear", "trie_prefix_search", trie_ms / repeat,
+             memory_kb, repeat, sv->count);
+    perf_row(buf, &first, "trie_vs_linear", "linear_prefix_match", trie_linear_ms / repeat,
+             memory_kb, repeat, sv->count);
+    perf_row(buf, &first, "avl_range_vs_linear", "avl_range_query", avl_ms / repeat,
+             memory_kb, repeat, sv->count);
+    perf_row(buf, &first, "avl_range_vs_linear", "linear_filter", avl_linear_ms / repeat,
+             memory_kb, repeat, sv->count);
+    perf_row(buf, &first, "topn_vs_fullsort", "heap_top_n_n10", heap10 / repeat,
+             10.0 * (double)sizeof(Song *) / 1024.0, repeat, sv->count);
+    perf_row(buf, &first, "topn_vs_fullsort", "full_sort_top_n_n10", sort10 / repeat,
+             10.0 * (double)sizeof(Song *) / 1024.0, repeat, sv->count);
+    perf_row(buf, &first, "topn_vs_fullsort", "heap_top_n_nall", heap_all,
+             (double)sv->count * (double)sizeof(Song *) / 1024.0, 1, sv->count);
+    perf_row(buf, &first, "topn_vs_fullsort", "full_sort_top_n_nall", sort_all,
+             (double)sv->count * (double)sizeof(Song *) / 1024.0, 1, sv->count);
+
+    json_raw(buf, "],\"hits\":");
+    json_int(buf, hits);
+    json_raw(buf, "}");
+}
+
 static void bench_result(JsonBuf *buf, int *first, const char *algo, const char *label,
                          double ms, int items)
 {
@@ -1798,6 +1991,7 @@ static void handle_openapi(JsonBuf *buf)
         {"POST", "/api/history", "history_push", "播放一首（压栈）"},
         {"DELETE", "/api/history", "history_pop", "回退上一首（弹栈）"},
         {"GET", "/api/perf", "perf_*.csv", "读取三档规模实测数据"},
+        {"GET", "/api/perf/live", "当前数据集现场采集", "对已加载曲库实时跑一组基准"},
         {"GET", "/api/bench", "hash_find / avl_range_query 等", "实时对比索引与线性基线"}
     };
     static const struct {
@@ -2148,6 +2342,9 @@ static void dispatch_api(Server *sv, const Request *req, socket_handle fd)
         send_json(fd, 200, &buf);
     } else if (strcmp(path, "/api/perf") == 0) {
         handle_perf(sv, req, &buf);
+        send_json(fd, 200, &buf);
+    } else if (strcmp(path, "/api/perf/live") == 0) {
+        handle_perf_live(sv, &buf);
         send_json(fd, 200, &buf);
     } else if (strcmp(path, "/api/bench") == 0) {
         handle_bench(sv, req, &buf);

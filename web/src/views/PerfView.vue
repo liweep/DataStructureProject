@@ -2,44 +2,30 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { api, ApiError } from '@/api/client'
-import type { BenchResult, PerfResult, PerfRow } from '@/api/types'
+import type { PerfLive, PerfResult, PerfRow } from '@/api/types'
 import EChart from '@/components/EChart.vue'
 import PanelBox from '@/components/PanelBox.vue'
 import StatCard from '@/components/StatCard.vue'
-import TimingBars from '@/components/TimingBars.vue'
 import { useUiStore } from '@/stores/ui'
 import { formatMs, formatNumber, speedupText } from '@/utils/format'
 
 const ui = useUiStore()
 
-const scales = ['1k', '10k', '100k'] as const
-type Scale = (typeof scales)[number]
-
-const labels: Record<Scale, string> = { '1k': '1 千', '10k': '1 万', '100k': '10 万' }
-
-const perf = ref<Record<string, PerfResult>>({})
-const activeScale = ref<Scale>('10k')
+const live = ref<PerfLive | null>(null)
 const loading = ref(false)
-
-const bench = ref<BenchResult | null>(null)
-const benchType = ref<'lookup' | 'range' | 'prefix' | 'topn'>('lookup')
-const benchLoading = ref(false)
+const history = ref<Record<string, PerfResult>>({})
 
 const AXIS = '#8b929d'
 const SPLIT = '#eef0f3'
 
-function rowsOf(scale: Scale): PerfRow[] {
-  return perf.value[scale]?.items ?? []
+function avgOf(rows: PerfRow[], operation: string): number {
+  return rows.find((row) => row.operation === operation)?.avgMs ?? 0
 }
 
-const activeRows = computed(() => rowsOf(activeScale.value))
-
-function avg(scale: Scale, operation: string): number {
-  return rowsOf(scale).find((row) => row.operation === operation)?.avgMs ?? 0
-}
+const rows = computed(() => live.value?.items ?? [])
 
 const cards = computed(() => {
-  const scale = activeScale.value
+  const data = rows.value
   const pairs = [
     ['哈希 vs 线性', 'hash_find', 'linear_search'],
     ['Trie vs 线性', 'trie_prefix_search', 'linear_prefix_match'],
@@ -48,12 +34,13 @@ const cards = computed(() => {
   ]
   return pairs.map(([label, fast, slow]) => ({
     label,
-    value: speedupText(avg(scale, fast), avg(scale, slow)),
-    hint: `${formatMs(avg(scale, fast))} / ${formatMs(avg(scale, slow))}`
+    value: speedupText(avgOf(data, fast), avgOf(data, slow)),
+    hint: `${formatMs(avgOf(data, fast))} / ${formatMs(avgOf(data, slow))}`
   }))
 })
 
-function barOption(scale: Scale) {
+const liveOption = computed(() => {
+  const data = rows.value
   const pairs = [
     ['哈希', 'hash_find', 'linear_search'],
     ['Trie', 'trie_prefix_search', 'linear_prefix_match'],
@@ -70,7 +57,13 @@ function barOption(scale: Scale) {
       textStyle: { color: '#15181d', fontSize: 12 },
       valueFormatter: (value: number) => formatMs(value)
     },
-    legend: { top: 4, right: 8, itemWidth: 10, itemHeight: 10, textStyle: { color: '#495260', fontSize: 11 } },
+    legend: {
+      top: 4,
+      right: 8,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { color: '#495260', fontSize: 11 }
+    },
     xAxis: {
       type: 'category',
       data: pairs.map((pair) => pair[0]),
@@ -92,24 +85,30 @@ function barOption(scale: Scale) {
         name: '索引',
         type: 'bar',
         barWidth: 16,
-        data: pairs.map((pair) => avg(scale, pair[1])),
+        data: pairs.map((pair) => avgOf(data, pair[1])),
         itemStyle: { color: '#2563eb', borderRadius: [3, 3, 0, 0] }
       },
       {
         name: '线性',
         type: 'bar',
         barWidth: 16,
-        data: pairs.map((pair) => avg(scale, pair[2])),
+        data: pairs.map((pair) => avgOf(data, pair[2])),
         itemStyle: { color: '#c3cbd6', borderRadius: [3, 3, 0, 0] }
       }
     ]
   }
-}
+})
 
-const loadOption = computed(() => {
-  const load = scales.map((scale) => avg(scale, 'song_store_load_csv'))
+const historyOption = computed(() => {
+  const scales = ['1k', '10k', '100k']
+  const labels: Record<string, string> = { '1k': '1 千', '10k': '1 万', '100k': '10 万' }
+  const load = scales.map((scale) => {
+    const items = history.value[scale]?.items ?? []
+    return items.find((row) => row.operation === 'song_store_load_csv')?.avgMs ?? 0
+  })
   const memory = scales.map((scale) => {
-    const row = rowsOf(scale).find((item) => item.operation === 'song_store_load_csv')
+    const items = history.value[scale]?.items ?? []
+    const row = items.find((item) => item.operation === 'song_store_load_csv')
     return row ? row.memoryKb / 1024 : 0
   })
   return {
@@ -121,7 +120,13 @@ const loadOption = computed(() => {
       borderColor: '#e6e8ec',
       textStyle: { color: '#15181d', fontSize: 12 }
     },
-    legend: { top: 4, right: 8, itemWidth: 10, itemHeight: 10, textStyle: { color: '#495260', fontSize: 11 } },
+    legend: {
+      top: 4,
+      right: 8,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { color: '#495260', fontSize: 11 }
+    },
     xAxis: {
       type: 'category',
       data: scales.map((scale) => labels[scale]),
@@ -173,72 +178,49 @@ const loadOption = computed(() => {
   }
 })
 
-const benchBars = computed(() =>
-  (bench.value?.results ?? []).map((item, index) => ({
-    label: item.label,
-    ms: item.avgMs,
-    tone: index === 0 ? ('primary' as const) : ('gray' as const)
-  }))
-)
-
-const benchNote = computed(() => {
-  const list = bench.value?.results ?? []
-  if (list.length < 2) {
-    return ''
-  }
-  return `${speedupText(list[0].avgMs, list[1].avgMs)} · 命中 ${formatNumber(list[0].items)} 条`
-})
-
-async function loadPerf() {
+async function loadLive() {
   loading.value = true
   try {
-    const results = await Promise.all(scales.map((scale) => api.perf(scale)))
-    const next: Record<string, PerfResult> = {}
-    scales.forEach((scale, index) => {
-      next[scale] = results[index]
-    })
-    perf.value = next
+    live.value = await api.perfLive()
   } catch (err) {
-    ui.push(err instanceof ApiError ? err.message : '加载失败', 'error')
+    ui.push(err instanceof ApiError ? err.message : '采集失败', 'error')
   } finally {
     loading.value = false
   }
 }
 
-async function runBench(type: 'lookup' | 'range' | 'prefix' | 'topn') {
-  benchType.value = type
-  benchLoading.value = true
+async function loadHistory() {
   try {
-    bench.value = await api.bench(type)
-  } catch (err) {
-    bench.value = null
-    ui.push(err instanceof ApiError ? err.message : '执行失败', 'error')
-  } finally {
-    benchLoading.value = false
+    const scales = ['1k', '10k', '100k'] as const
+    const results = await Promise.all(scales.map((scale) => api.perf(scale)))
+    const next: Record<string, PerfResult> = {}
+    scales.forEach((scale, index) => {
+      next[scale] = results[index]
+    })
+    history.value = next
+  } catch {
+    history.value = {}
   }
 }
 
 onMounted(async () => {
-  await loadPerf()
-  await runBench('lookup')
+  await Promise.all([loadLive(), loadHistory()])
 })
 </script>
 
 <template>
   <div class="page">
     <div class="row">
-      <div class="segmented">
-        <button
-          v-for="scale in scales"
-          :key="scale"
-          class="seg"
-          :class="{ active: activeScale === scale }"
-          @click="activeScale = scale"
-        >
-          {{ labels[scale] }}
-        </button>
-      </div>
-      <button class="btn small ghost" :disabled="loading" @click="loadPerf">重新读取</button>
+      <span class="meta-text">
+        <template v-if="live">
+          当前数据集 <strong>{{ live.dataset }}</strong> · {{ formatNumber(live.count) }} 首 ·
+          采集于 {{ live.at }}
+        </template>
+        <template v-else>尚未采集</template>
+      </span>
+      <button class="btn small" :disabled="loading" @click="loadLive">
+        {{ loading ? '采集中…' : '重新采集' }}
+      </button>
     </div>
 
     <div class="stat-grid">
@@ -251,16 +233,11 @@ onMounted(async () => {
       />
     </div>
 
-    <div class="chart-grid">
-      <PanelBox :title="`${labels[activeScale]}：索引与线性基线`" hint="对数纵轴">
-        <EChart :option="barOption(activeScale)" :height="280" />
-      </PanelBox>
-      <PanelBox title="加载耗时与内存" hint="三档规模">
-        <EChart :option="loadOption" :height="280" />
-      </PanelBox>
-    </div>
+    <PanelBox title="当前数据集：索引与线性基线" hint="每次点击重新采集，数值随机器负载波动">
+      <EChart :option="liveOption" :height="280" />
+    </PanelBox>
 
-    <PanelBox title="实测记录" :hint="`results/perf_${activeScale}.csv`">
+    <PanelBox title="实测明细" hint="现场采集，单位为毫秒">
       <div class="table-wrap">
         <table class="table">
           <thead>
@@ -268,44 +245,26 @@ onMounted(async () => {
               <th>用例</th>
               <th>操作</th>
               <th class="right">平均耗时</th>
-              <th class="right">内存</th>
               <th class="right">重复</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in activeRows" :key="`${row.case}-${row.operation}`">
+            <tr v-for="row in rows" :key="`${row.case}-${row.operation}`">
               <td class="mono dim">{{ row.case }}</td>
               <td class="mono">{{ row.operation }}</td>
               <td class="right mono">{{ formatMs(row.avgMs) }}</td>
-              <td class="right mono dim">
-                {{ row.memoryKb >= 1024 ? `${(row.memoryKb / 1024).toFixed(1)} MB` : `${row.memoryKb.toFixed(1)} KB` }}
-              </td>
               <td class="right mono dim">{{ row.repeat }}</td>
+            </tr>
+            <tr v-if="rows.length === 0">
+              <td colspan="4"><div class="empty">点击「重新采集」获取数据</div></td>
             </tr>
           </tbody>
         </table>
       </div>
     </PanelBox>
 
-    <PanelBox title="实时基准" hint="当前曲库现场执行">
-      <div class="toolbar">
-        <button
-          v-for="item in [
-            { type: 'lookup', label: '编号查找' },
-            { type: 'range', label: '区间筛选' },
-            { type: 'prefix', label: '前缀检索' },
-            { type: 'topn', label: 'Top-N' }
-          ]"
-          :key="item.type"
-          class="btn small"
-          :class="{ primary: benchType === item.type }"
-          :disabled="benchLoading"
-          @click="runBench(item.type as 'lookup' | 'range' | 'prefix' | 'topn')"
-        >
-          {{ item.label }}
-        </button>
-      </div>
-      <TimingBars v-if="benchBars.length" class="bench-bars" :items="benchBars" :note="benchNote" />
+    <PanelBox title="历史三档实测" hint="results/perf_*.csv，2026-12-15 采集">
+      <EChart :option="historyOption" :height="260" />
     </PanelBox>
   </div>
 </template>
@@ -315,21 +274,16 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
-.chart-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+.meta-text {
+  font-size: 12.5px;
+  color: var(--text-2);
 }
 
-.bench-bars {
-  margin-top: 16px;
-}
-
-@media (max-width: 1100px) {
-  .chart-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.meta-text strong {
+  font-weight: 600;
+  color: var(--text);
 }
 </style>

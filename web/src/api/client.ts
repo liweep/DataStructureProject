@@ -8,6 +8,7 @@ import type {
   HistoryState,
   Meta,
   OpenApiDoc,
+  PerfLive,
   PerfResult,
   PlaylistAction,
   PlaylistRemoved,
@@ -152,6 +153,8 @@ export const api = {
   historyBack: () => request<HistoryPop>('/api/history', { method: 'DELETE' }),
 
   perf: (scale: '1k' | '10k' | '100k') => request<PerfResult>(`/api/perf${buildQuery({ scale })}`),
+
+  perfLive: () => request<PerfLive>('/api/perf/live'),
 
   bench: (
     type: 'lookup' | 'range' | 'prefix' | 'topn',
