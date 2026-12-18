@@ -22,8 +22,10 @@ typedef SOCKET socket_handle;
 #else
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 typedef int socket_handle;
 #define INVALID_SOCKET_HANDLE (-1)
@@ -46,6 +48,10 @@ typedef int socket_handle;
 #define TEXT_MAX 256
 #define DEFAULT_LIMIT 60
 #define MAX_LIMIT 500
+#define REMOTE_HOST_MAX 128
+#define REMOTE_PATH_MAX 2048
+#define REMOTE_BODY_MAX (256 * 1024)
+#define REMOTE_TIMEOUT_MS 4000
 
 typedef struct {
     char data_dir[512];
@@ -1992,7 +1998,8 @@ static void handle_openapi(JsonBuf *buf)
         {"DELETE", "/api/history", "history_pop", "回退上一首（弹栈）"},
         {"GET", "/api/perf", "perf_*.csv", "读取三档规模实测数据"},
         {"GET", "/api/perf/live", "当前数据集现场采集", "对已加载曲库实时跑一组基准"},
-        {"GET", "/api/bench", "hash_find / avl_range_query 等", "实时对比索引与线性基线"}
+        {"GET", "/api/bench", "hash_find / avl_range_query 等", "实时对比索引与线性基线"},
+        {"GET", "/api/music/resolve", "酷我候选轮换 + 酷狗兜底", "按歌名/歌手解析在线音频地址"}
     };
     static const struct {
         const char *id;
@@ -2067,6 +2074,614 @@ static void send_all(socket_handle fd, const char *data, size_t len)
         }
         sent += (size_t)chunk;
     }
+}
+
+/* ---------- 在线音频解析：最小 HTTP 客户端 + 酷我接口 ---------- */
+
+typedef struct {
+    char host[REMOTE_HOST_MAX];
+    char path[REMOTE_PATH_MAX];
+    int port;
+} RemoteUrl;
+
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+} NetBuf;
+
+static int net_reserve(NetBuf *buf, size_t extra)
+{
+    size_t need = buf->len + extra + 1;
+    size_t cap;
+    char *grown;
+
+    if (need <= buf->cap) {
+        return 1;
+    }
+
+    cap = (buf->cap > 0) ? buf->cap : 1024;
+    while (cap < need) {
+        cap *= 2;
+    }
+
+    grown = (char *)realloc(buf->data, cap);
+    if (grown == NULL) {
+        return 0;
+    }
+    buf->data = grown;
+    buf->cap = cap;
+    return 1;
+}
+
+static int net_append(NetBuf *buf, const char *data, size_t len)
+{
+    if (!net_reserve(buf, len)) {
+        return 0;
+    }
+    memcpy(buf->data + buf->len, data, len);
+    buf->len += len;
+    buf->data[buf->len] = '\0';
+    return 1;
+}
+
+static void net_free(NetBuf *buf)
+{
+    if (buf == NULL) {
+        return;
+    }
+    free(buf->data);
+    buf->data = NULL;
+    buf->len = 0;
+    buf->cap = 0;
+}
+
+/* 只识别 http://主机[:端口]/路径，https 交给前端直接用返回的地址。 */
+static int remote_url_parse(const char *url, RemoteUrl *out)
+{
+    const char *host_begin;
+    const char *path_begin;
+    const char *colon;
+    size_t host_len;
+
+    if (url == NULL || out == NULL || strncmp(url, "http://", 7) != 0) {
+        return 0;
+    }
+
+    host_begin = url + 7;
+    path_begin = strchr(host_begin, '/');
+    if (path_begin == NULL) {
+        path_begin = host_begin + strlen(host_begin);
+    }
+
+    out->port = 80;
+    colon = (const char *)memchr(host_begin, ':', (size_t)(path_begin - host_begin));
+    host_len = (colon != NULL) ? (size_t)(colon - host_begin)
+                               : (size_t)(path_begin - host_begin);
+    if (host_len == 0 || host_len + 1 > sizeof(out->host)) {
+        return 0;
+    }
+    memcpy(out->host, host_begin, host_len);
+    out->host[host_len] = '\0';
+
+    if (colon != NULL) {
+        long port = strtol(colon + 1, NULL, 10);
+
+        if (port > 0 && port <= 65535) {
+            out->port = (int)port;
+        }
+    }
+
+    copy_text(out->path, sizeof(out->path), (*path_begin != '\0') ? path_begin : "/");
+    return 1;
+}
+
+static int ci_equal(const char *text, const char *pattern, size_t len)
+{
+    size_t i;
+
+    for (i = 0; i < len; i++) {
+        if (tolower((unsigned char)text[i]) != tolower((unsigned char)pattern[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static const char *ci_find(const char *begin, const char *end, const char *pattern)
+{
+    size_t len = strlen(pattern);
+    const char *cursor;
+
+    if (len == 0 || (size_t)(end - begin) < len) {
+        return NULL;
+    }
+    for (cursor = begin; cursor + len <= end; cursor++) {
+        if (ci_equal(cursor, pattern, len)) {
+            return cursor;
+        }
+    }
+    return NULL;
+}
+
+static void set_socket_timeout(socket_handle fd, int milliseconds)
+{
+#ifdef _WIN32
+    DWORD value = (DWORD)milliseconds;
+
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&value, sizeof(value));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&value, sizeof(value));
+#else
+    struct timeval tv;
+
+    tv.tv_sec = milliseconds / 1000;
+    tv.tv_usec = (milliseconds % 1000) * 1000;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#endif
+}
+
+static int decode_chunked(const char *body, size_t len, NetBuf *out)
+{
+    size_t pos = 0;
+
+    while (pos < len) {
+        char size_text[32];
+        size_t digits = 0;
+        size_t size;
+        size_t start;
+
+        while (pos < len && digits + 1 < sizeof(size_text)
+               && isxdigit((unsigned char)body[pos])) {
+            size_text[digits++] = body[pos++];
+        }
+        size_text[digits] = '\0';
+        if (digits == 0) {
+            return 0;
+        }
+        size = (size_t)strtoul(size_text, NULL, 16);
+
+        /* 跳过块头剩余部分（分号扩展）与 CRLF。 */
+        while (pos + 1 < len && (body[pos] != '\r' || body[pos + 1] != '\n')) {
+            pos++;
+        }
+        pos += 2;
+
+        if (size == 0) {
+            break;
+        }
+        start = pos;
+        if (start >= len) {
+            break;
+        }
+        if (start + size > len) {
+            size = len - start;
+        }
+        if (!net_append(out, body + start, size)) {
+            return 0;
+        }
+        pos = start + size + 2;
+    }
+    return 1;
+}
+
+static int decode_response(const NetBuf *raw, NetBuf *out)
+{
+    const char *text = raw->data;
+    const char *status_space;
+    const char *header_end;
+    const char *body;
+    size_t body_len;
+
+    if (text == NULL || raw->len < 12 || strncmp(text, "HTTP/1.", 7) != 0) {
+        return 0;
+    }
+    status_space = strchr(text, ' ');
+    if (status_space == NULL || strtol(status_space + 1, NULL, 10) != 200L) {
+        return 0;
+    }
+    header_end = strstr(text, "\r\n\r\n");
+    if (header_end == NULL) {
+        return 0;
+    }
+
+    body = header_end + 4;
+    body_len = raw->len - (size_t)(body - text);
+
+    if (ci_find(text, header_end, "transfer-encoding:") != NULL
+        && ci_find(text, header_end, "chunked") != NULL) {
+        return decode_chunked(body, body_len, out);
+    }
+
+    {
+        const char *header = ci_find(text, header_end, "content-length:");
+
+        if (header != NULL) {
+            long length = strtol(header + strlen("content-length:"), NULL, 10);
+
+            if (length >= 0 && (size_t)length < body_len) {
+                body_len = (size_t)length;
+            }
+        }
+    }
+
+    return net_append(out, body, body_len);
+}
+
+/* 发起一次 GET，读到连接关闭；成功时 out 为解好的响应体。 */
+static int http_fetch(const char *url, NetBuf *out)
+{
+    RemoteUrl remote;
+    struct addrinfo hints;
+    struct addrinfo *info = NULL;
+    struct addrinfo *cursor;
+    socket_handle fd = INVALID_SOCKET_HANDLE;
+    char port_text[16];
+    char request[REMOTE_PATH_MAX + 256];
+    char chunk[4096];
+    NetBuf raw;
+    int request_len;
+    int connected = 0;
+    int ok;
+
+    if (out == NULL || !remote_url_parse(url, &remote)) {
+        return 0;
+    }
+
+    snprintf(port_text, sizeof(port_text), "%d", remote.port);
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(remote.host, port_text, &hints, &info) != 0) {
+        return 0;
+    }
+
+    for (cursor = info; cursor != NULL; cursor = cursor->ai_next) {
+        fd = socket(cursor->ai_family, cursor->ai_socktype, cursor->ai_protocol);
+        if (fd == INVALID_SOCKET_HANDLE) {
+            continue;
+        }
+        set_socket_timeout(fd, REMOTE_TIMEOUT_MS);
+        if (connect(fd, cursor->ai_addr, (int)cursor->ai_addrlen) == 0) {
+            connected = 1;
+            break;
+        }
+        closesocket(fd);
+        fd = INVALID_SOCKET_HANDLE;
+    }
+    freeaddrinfo(info);
+    if (!connected) {
+        return 0;
+    }
+
+    request_len = snprintf(request, sizeof(request),
+                           "GET %s HTTP/1.1\r\n"
+                           "Host: %s\r\n"
+                           "User-Agent: Mozilla/5.0\r\n"
+                           "Accept: */*\r\n"
+                           "Connection: close\r\n\r\n",
+                           remote.path, remote.host);
+    if (request_len <= 0 || (size_t)request_len >= sizeof(request)) {
+        closesocket(fd);
+        return 0;
+    }
+    send_all(fd, request, (size_t)request_len);
+
+    memset(&raw, 0, sizeof(raw));
+    for (;;) {
+        int got = recv(fd, chunk, (int)sizeof(chunk), 0);
+
+        if (got <= 0) {
+            break;
+        }
+        if (raw.len + (size_t)got > REMOTE_BODY_MAX) {
+            break;
+        }
+        if (!net_append(&raw, chunk, (size_t)got)) {
+            net_free(&raw);
+            closesocket(fd);
+            return 0;
+        }
+    }
+    closesocket(fd);
+
+    ok = decode_response(&raw, out);
+    net_free(&raw);
+    return ok;
+}
+
+static void url_encode(const char *src, char *dst, size_t size)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t used = 0;
+
+    while (*src != '\0' && used + 4 < size) {
+        unsigned char ch = (unsigned char)*src++;
+
+        if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+            dst[used++] = (char)ch;
+        } else {
+            dst[used++] = '%';
+            dst[used++] = hex[(ch >> 4) & 0x0F];
+            dst[used++] = hex[ch & 0x0F];
+        }
+    }
+    dst[used] = '\0';
+}
+
+static void trim_text(char *text)
+{
+    size_t len;
+    size_t begin = 0;
+
+    if (text == NULL) {
+        return;
+    }
+    len = strlen(text);
+    while (begin < len && isspace((unsigned char)text[begin])) {
+        begin++;
+    }
+    while (len > begin && isspace((unsigned char)text[len - 1])) {
+        len--;
+    }
+    if (begin > 0) {
+        memmove(text, text + begin, len - begin);
+    }
+    text[len - begin] = '\0';
+}
+
+#define MUSIC_RID_MAX 32
+#define MUSIC_HASH_MAX 40
+#define MUSIC_URL_MAX 2048
+#define KUWO_CANDIDATE_MAX 20
+#define KUGOU_CANDIDATE_MAX 6
+
+/* 从 JSON 文本里依次取 "键":"值"，游标推进到本次取值之后。 */
+static int next_json_text(const char *body, size_t *offset, const char *marker,
+                          char *out, size_t size)
+{
+    const char *begin;
+    const char *end;
+    size_t len;
+
+    if (body == NULL || offset == NULL || out == NULL || marker == NULL) {
+        return 0;
+    }
+    begin = strstr(body + *offset, marker);
+    if (begin == NULL) {
+        return 0;
+    }
+    begin += strlen(marker);
+    end = strchr(begin, '"');
+    if (end == NULL) {
+        return 0;
+    }
+    len = (size_t)(end - begin);
+    *offset = (size_t)(end - body) + 1;
+    if (len == 0 || len + 1 > size) {
+        return 0;
+    }
+    memcpy(out, begin, len);
+    out[len] = '\0';
+    return 1;
+}
+
+/* JSON 里的转义斜杠 "\\/" 还原成 "/"。 */
+static void unescape_slashes(char *text)
+{
+    char *src = text;
+    char *dst = text;
+
+    while (*src != '\0') {
+        if (src[0] == '\\' && src[1] == '/') {
+            *dst++ = '/';
+            src += 2;
+        } else {
+            *dst++ = *src++;
+        }
+    }
+    *dst = '\0';
+}
+
+/* 酷我搜索：拿到一串候选 rid，后续逐个试，避免第一首只有试听片段。 */
+static int kuwo_search(const char *encoded, char (*rids)[MUSIC_RID_MAX], int max)
+{
+    char api_url[REMOTE_PATH_MAX + 256];
+    NetBuf body;
+    size_t offset = 0;
+    int count = 0;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://search.kuwo.cn/r.s?client=kt&all=%s&pn=0&rn=%d&uid=794762570"
+             "&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1"
+             "&ft=music&encoding=utf8&rformat=json&vermerge=1&mobi=1",
+             encoded, max);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+    while (count < max
+           && next_json_text(body.data, &offset, "\"MUSICRID\":\"", rids[count],
+                             MUSIC_RID_MAX)) {
+        count++;
+    }
+    net_free(&body);
+    return count;
+}
+
+/* 酷我：rid 换 mp3 地址。 */
+static int kuwo_play_url(const char *rid, char *out, size_t size)
+{
+    char api_url[512];
+    NetBuf body;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://antiserver.kuwo.cn/anti.s?type=convert_url&rid=%s&format=mp3"
+             "&response=url",
+             rid);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+    trim_text(body.data);
+    if (strncmp(body.data, "http", 4) != 0) {
+        net_free(&body);
+        return 0;
+    }
+    copy_text(out, size, body.data);
+    net_free(&body);
+    return 1;
+}
+
+/* 酷狗搜索：取候选 hash，酷我的候选全是试听时再换这个源。 */
+static int kugou_search(const char *encoded, char (*hashes)[MUSIC_HASH_MAX], int max)
+{
+    char api_url[REMOTE_PATH_MAX + 256];
+    NetBuf body;
+    size_t offset = 0;
+    int count = 0;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=%s"
+             "&page=1&pagesize=%d&showtype=1",
+             encoded, max);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+    while (count < max
+           && next_json_text(body.data, &offset, "\"hash\":\"", hashes[count],
+                             MUSIC_HASH_MAX)) {
+        count++;
+    }
+    net_free(&body);
+    return count;
+}
+
+/* 酷狗：hash 换播放地址，付费曲目没有 url 字段。 */
+static int kugou_play_url(const char *hash, char *out, size_t size)
+{
+    char api_url[512];
+    NetBuf body;
+    size_t offset = 0;
+
+    memset(&body, 0, sizeof(body));
+    snprintf(api_url, sizeof(api_url),
+             "http://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=%s", hash);
+    if (!http_fetch(api_url, &body) || body.data == NULL) {
+        net_free(&body);
+        return 0;
+    }
+    out[0] = '\0';
+    next_json_text(body.data, &offset, "\"url\":\"", out, size);
+    net_free(&body);
+    unescape_slashes(out);
+    return strncmp(out, "http", 4) == 0;
+}
+
+static void music_fail(JsonBuf *buf, const char *message)
+{
+    json_reset(buf);
+    json_raw(buf, "{\"ok\":false,\"message\":");
+    json_string(buf, message);
+    json_raw(buf, "}");
+}
+
+/*
+ * GET /api/music/resolve?title=&artist=
+ * 多音源依次尝试：酷我候选里挑完整音频（试听地址路径带 /nf/），
+ * 都只有试听时换酷狗，实在不行才退回试听片段。
+ */
+static void handle_music_resolve(const Request *req, JsonBuf *buf)
+{
+    char title[TEXT_MAX];
+    char artist[TEXT_MAX];
+    char keyword[TEXT_MAX * 2];
+    char encoded[TEXT_MAX * 6];
+    char rids[KUWO_CANDIDATE_MAX][MUSIC_RID_MAX];
+    char hashes[KUGOU_CANDIDATE_MAX][MUSIC_HASH_MAX];
+    char pick_id[MUSIC_HASH_MAX];
+    char play_url[MUSIC_URL_MAX];
+    char preview_url[MUSIC_URL_MAX];
+    const char *source = "kuwo";
+    int preview = 0;
+    int found = 0;
+    int count;
+    int i;
+
+    title[0] = '\0';
+    artist[0] = '\0';
+    play_url[0] = '\0';
+    preview_url[0] = '\0';
+    pick_id[0] = '\0';
+    query_string(req->query, "title", title, sizeof(title));
+    query_string(req->query, "artist", artist, sizeof(artist));
+    if (title[0] == '\0' && artist[0] == '\0') {
+        music_fail(buf, "缺少 title 或 artist 参数");
+        return;
+    }
+
+    if (title[0] == '\0') {
+        copy_text(keyword, sizeof(keyword), artist);
+    } else if (artist[0] == '\0') {
+        copy_text(keyword, sizeof(keyword), title);
+    } else {
+        snprintf(keyword, sizeof(keyword), "%s %s", title, artist);
+    }
+    url_encode(keyword, encoded, sizeof(encoded));
+
+    count = kuwo_search(encoded, rids, KUWO_CANDIDATE_MAX);
+    for (i = 0; i < count && !found; i++) {
+        if (!kuwo_play_url(rids[i], play_url, sizeof(play_url))) {
+            continue;
+        }
+        if (strstr(play_url, "/nf/") != NULL || strstr(play_url, "/lx/") != NULL) {
+            /* /nf/ 是试听片段、/lx/ 是铃声：先留作兜底，继续找完整音频 */
+            if (preview_url[0] == '\0') {
+                copy_text(preview_url, sizeof(preview_url), play_url);
+            }
+            continue;
+        }
+        copy_text(pick_id, sizeof(pick_id), rids[i]);
+        found = 1;
+    }
+
+    if (!found) {
+        count = kugou_search(encoded, hashes, KUGOU_CANDIDATE_MAX);
+        for (i = 0; i < count && !found; i++) {
+            if (kugou_play_url(hashes[i], play_url, sizeof(play_url))) {
+                copy_text(pick_id, sizeof(pick_id), hashes[i]);
+                source = "kugou";
+                found = 1;
+            }
+        }
+    }
+
+    if (!found) {
+        if (preview_url[0] == '\0') {
+            music_fail(buf, "没有找到可播放的音源");
+            return;
+        }
+        copy_text(play_url, sizeof(play_url), preview_url);
+        preview = 1;
+    }
+
+    json_raw(buf, "{\"ok\":true,\"source\":");
+    json_string(buf, source);
+    json_raw(buf, ",\"preview\":");
+    json_raw(buf, preview ? "true" : "false");
+    json_raw(buf, ",\"rid\":");
+    json_string(buf, pick_id);
+    json_raw(buf, ",\"url\":");
+    json_string(buf, play_url);
+    json_raw(buf, ",\"title\":");
+    json_string(buf, title);
+    json_raw(buf, ",\"artist\":");
+    json_string(buf, artist);
+    json_raw(buf, "}");
 }
 
 static const char *status_text(int status)
@@ -2348,6 +2963,9 @@ static void dispatch_api(Server *sv, const Request *req, socket_handle fd)
         send_json(fd, 200, &buf);
     } else if (strcmp(path, "/api/bench") == 0) {
         handle_bench(sv, req, &buf);
+        send_json(fd, 200, &buf);
+    } else if (strcmp(path, "/api/music/resolve") == 0) {
+        handle_music_resolve(req, &buf);
         send_json(fd, 200, &buf);
     } else if (strcmp(path, "/api/openapi") == 0) {
         handle_openapi(&buf);

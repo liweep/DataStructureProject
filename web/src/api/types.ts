@@ -195,3 +195,14 @@ export interface HashProbe {
   sizeBefore: number
   sizeAfter: number
 }
+
+export interface MusicResolve {
+  ok: boolean
+  source?: string
+  preview?: boolean
+  rid?: string
+  url?: string
+  title?: string
+  artist?: string
+  message?: string
+}

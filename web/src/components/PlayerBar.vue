@@ -4,8 +4,13 @@ import { RouterLink } from 'vue-router'
 
 import AppIcon from './AppIcon.vue'
 import { usePlayerStore } from '@/stores/player'
+import { qqSearchUrl } from '@/utils/format'
 
 const player = usePlayerStore()
+
+const qqUrl = computed(() =>
+  player.current ? qqSearchUrl(player.current.title, player.current.artist) : '#'
+)
 
 function clock(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
@@ -61,6 +66,15 @@ function onSeek(event: Event) {
     </div>
 
     <div class="bar-actions">
+      <a
+        class="btn small"
+        :href="qqUrl"
+        target="_blank"
+        rel="noreferrer"
+        title="在 QQ 音乐中搜索并播放"
+      >
+        QQ音乐
+      </a>
       <RouterLink to="/playlist" class="btn small ghost">队列 {{ player.playlist.length }}</RouterLink>
       <button class="ctrl" title="关闭播放器" @click="player.reset()">
         <AppIcon name="close" :size="14" />
