@@ -151,20 +151,28 @@ DsStatus history_push(History *history, Song *song)
 /* 函数作用：把栈顶那首（当前歌曲）拿掉，用来「回到上一首」。
  * 参数：history —— 目标栈；out_song —— 用来接住被弹出那首歌地址的地方。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；栈是空的返回 DS_ERR_EMPTY。
- * 写的时候按下面步骤：
- * 1. history 或 out_song 是 NULL，返回 DS_ERR_NULL。
- * 2. size == 0 说明栈空，直接返回 DS_ERR_EMPTY，
- *    并且不要动 *out_song（调用方可能拿它做别的判断，改了容易出错）。
- * 3. size 先减 1，这样 size 正好变成原来栈顶的下标。
- * 4. *out_song = items[size]（只保存地址，调用方不要 free）。
- * 5. 返回 DS_OK。弹完 size 变成 0 就是空栈了，之后 history_peek 会返回 NULL。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   先判空，再让 size 减一 —— 减完之后 size 正好是「原来栈顶的下标」，
+ *   所以 items[size] 就是刚才还在播的那首，取出来交给调用方。
+ *   两个容易写错的地方：
+ *     1) 栈空时直接返回 DS_ERR_EMPTY，绝对不能碰 *out_song。
+ *        调用方可能先给 out_song 赋了一个值，再靠它判断成功与否，
+ *        这里一改就把对方的判断依据破坏掉了；
+ *     2) 弹出的只是地址，Song 本体还在公共层的数组里，不在这里释放。
+ *   弹完 size 变成 0 就是空栈，之后 peek 返回 NULL。
  */
 DsStatus history_pop(History *history, Song **out_song)
 {
-    (void)history;
-    (void)out_song;
-    return DS_ERR_INVALID_ARG;
+    if (history == NULL || out_song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (history->size == 0) {
+        return DS_ERR_EMPTY;
+    }
+
+    history->size--;
+    *out_song = history->items[history->size];
+    return DS_OK;
 }
 
 /* 函数作用：看一眼当前是哪首歌，但不把它拿掉。
