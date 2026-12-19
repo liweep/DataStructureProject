@@ -123,21 +123,40 @@ void playlist_destroy(Playlist *playlist)
 /* 函数作用：把一首歌加到列表最后，也就是排在 tail 后面。
  * 参数：playlist —— 目标列表；song —— 要加进来的歌曲地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. playlist 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. malloc 一个新节点：song 存进去，prev 指向原来的 tail，next 置 NULL。
- * 3. 分两种情况把新节点接上：
- *    a) 原来是空列表（tail 是 NULL）：head 和 tail 都改成新节点；
- *       新节点的 prev 这时是 NULL，正好是第一首该有的样子。
- *    b) 原来不是空列表：让原来的 tail->next 指向新节点，再把 tail 改成新节点。
- * 4. size 加 1，返回 DS_OK；malloc 失败返回 DS_ERR_MEMORY。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   新节点的 prev 一律先指向原来的 tail，next 一律是 NULL（它就是新的最后一首）。
+ *   然后分两种情况接上：
+ *     空列表：head 和 tail 都得指向它，因为现在只有这一首；
+ *     非空表：原来的 tail 的 next 指向它，再把 tail 挪到它身上。
+ *   空列表这种情况最容易漏 head，漏了之后遍历就什么都拿不到。
  */
 DsStatus playlist_push_back(Playlist *playlist, Song *song)
 {
-    (void)playlist;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    PlaylistNode *node;
+
+    if (playlist == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    node = (PlaylistNode *)malloc(sizeof(PlaylistNode));
+    if (node == NULL) {
+        return DS_ERR_MEMORY;
+    }
+
+    node->song = song;
+    node->prev = playlist->tail;
+    node->next = NULL;
+
+    if (playlist->tail == NULL) {
+        /* 原来是空列表，这一首既是第一首也是最后一首。 */
+        playlist->head = node;
+    } else {
+        playlist->tail->next = node;
+    }
+    playlist->tail = node;
+
+    playlist->size++;
+    return DS_OK;
 }
 
 /* 函数作用：在指定位置插入一首歌。
@@ -202,19 +221,30 @@ DsStatus playlist_remove_by_id(Playlist *playlist, int song_id)
  * 参数：playlist —— 目标列表；out —— 已经创建好的 SongList，结果往里放。
  * 返回：成功 DS_OK（空列表也是 DS_OK）；参数是 NULL 返回 DS_ERR_NULL；
  *       放进 out 时内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. playlist 或 out 是 NULL，返回 DS_ERR_NULL。
- * 2. size == 0 说明是空列表，直接返回 DS_OK，out 保持空着。
- * 3. 从 head 开始顺着 next 一个个走，每到一个节点就 song_list_push(out, node->song)。
- * 4. 每次 push 都要看返回值，不是 DS_OK 就立刻把这个错误码往上返回。
- * 5. 全部成功返回 DS_OK。只读不写，链表本身一点都不要改。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   只读操作，顺着 next 走，不改 head/tail/size，也不动任何节点的指针。
+ *   空列表时循环一次都不进，直接返回 DS_OK，out 保持原样。
+ *   每次 push 都要看返回值，扩容失败就把错误码原样往上带。
  */
 DsStatus playlist_traverse(const Playlist *playlist, SongList *out)
 {
-    (void)playlist;
-    (void)out;
-    return DS_ERR_INVALID_ARG;
+    const PlaylistNode *cur;
+
+    if (playlist == NULL || out == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    cur = playlist->head;
+    while (cur != NULL) {
+        DsStatus status = song_list_push(out, cur->song);
+
+        if (status != DS_OK) {
+            return status;
+        }
+        cur = cur->next;
+    }
+
+    return DS_OK;
 }
 
 /* ==================================================================
