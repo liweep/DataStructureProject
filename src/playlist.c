@@ -165,29 +165,60 @@ DsStatus playlist_push_back(Playlist *playlist, Song *song)
  *       song —— 要插入的歌曲地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；
  *       position 越界返回 DS_ERR_INVALID_ARG；内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. playlist 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. position 小于 0、或者大于 size，都算越界，返回 DS_ERR_INVALID_ARG。
- *    position 等于 size 是合法的，意思就是接在最后；小于 size 才是插在最前面或中间。
- * 3. position == size 时，直接照 playlist_push_back 的做法接在末尾就行。
- * 4. 其余情况先 malloc 一个新节点：song 存进去，prev 和 next 先置 NULL。
- * 5. 从 head 开始走 position 步，走到「原来站在 position 位置上的那个节点」，叫它 target。
- * 6. 把新节点接到 target 前面，一共要改四根指针，少一根链表就断：
- *    a) 新节点的 prev = target->prev；
- *    b) 新节点的 next = target；
- *    c) 如果 target->prev 不是 NULL，就让 target->prev->next = 新节点；
- *       如果它是 NULL，说明 target 原来是第一首，插到最前面了，
- *       这时要把 head 改成新节点；
- *    d) target->prev = 新节点。
- * 7. size 加 1，返回 DS_OK；malloc 失败返回 DS_ERR_MEMORY。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   position 等于 size 时就是接在最后，直接复用 playlist_push_back，不用重复写指针。
+ *   其余情况先走 position 步找到「原来站在这个位置上」的节点，记作 target，
+ *   然后把新节点插到 target 前面。四根指针按下面的顺序改，一步都不能省：
+ *     1) 新节点的 prev 指向 target 的前一个；
+ *     2) 新节点的 next 指向 target；
+ *     3) 前一个节点的 next 指向新节点 —— 但如果前一个不存在，
+ *        说明 target 原来是第一首，这次是插到最前面，要改的是 head；
+ *     4) 最后把 target 的 prev 改成新节点。
+ *   第 3 步是最容易写错的地方：直接写 target->prev->next 而不判空，插到最前面就会崩溃。
  */
 DsStatus playlist_insert_at(Playlist *playlist, int position, Song *song)
 {
-    (void)playlist;
-    (void)position;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    PlaylistNode *node;
+    PlaylistNode *target;
+    int i;
+
+    if (playlist == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (position < 0 || position > playlist->size) {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    /* 接在最后，和尾插完全一样。 */
+    if (position == playlist->size) {
+        return playlist_push_back(playlist, song);
+    }
+
+    node = (PlaylistNode *)malloc(sizeof(PlaylistNode));
+    if (node == NULL) {
+        return DS_ERR_MEMORY;
+    }
+
+    /* 走 position 步，停在原来站在这个位置上的节点。 */
+    target = playlist->head;
+    for (i = 0; i < position; i++) {
+        target = target->next;
+    }
+
+    node->song = song;
+    node->prev = target->prev;
+    node->next = target;
+
+    if (target->prev == NULL) {
+        /* target 原来是第一首，新节点成了新的表头。 */
+        playlist->head = node;
+    } else {
+        target->prev->next = node;
+    }
+    target->prev = node;
+
+    playlist->size++;
+    return DS_OK;
 }
 
 /* 函数作用：按编号删掉列表里第一首匹配的歌。
