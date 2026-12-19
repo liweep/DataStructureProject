@@ -25,8 +25,16 @@
 #include "song.h"
 #include "trie.h"
 
-/* 默认数据文件，相对于项目根目录。 */
-#define DEFAULT_CSV_PATH "data/songs_163music.csv"
+/* 数据文件可能的位置，程序按顺序试，第一个能打开的就用它。
+ * 在 DataStructureProject 目录下运行命中第 1 条；
+ * 在 build 目录运行或双击 exe（工作目录是 build）时命中第 2 条。
+ */
+static const char *const csv_candidates[] = {
+    "data/songs_163music.csv",
+    "../data/songs_163music.csv",
+};
+
+#define CSV_CANDIDATE_COUNT ((int)(sizeof(csv_candidates) / sizeof(csv_candidates[0])))
 
 /* 读一行输入用的缓冲区长度，够放一个前缀和一行数字。 */
 #define INPUT_MAX 256
@@ -157,6 +165,31 @@ static int read_int(const char *prompt, int *out_value)
 
     *out_value = (int)value;
     return 1;
+}
+
+/* 依次尝试候选路径加载数据。
+ * 返回 DS_OK 时 used_path 指向真正读成功的那条路径；
+ * 全部打不开就返回最后一次的错误码（DS_ERR_IO）；
+ * 如果找到了文件但内容不对（DS_ERR_PARSE 等），立刻返回，不再试下一条。
+ */
+static DsStatus load_songs(const char **used_path, Song **out_songs, int *out_count)
+{
+    DsStatus status = DS_ERR_IO;
+    int i;
+
+    for (i = 0; i < CSV_CANDIDATE_COUNT; i++) {
+        status = song_store_load_csv(csv_candidates[i], out_songs, out_count);
+        if (status == DS_OK) {
+            *used_path = csv_candidates[i];
+            return DS_OK;
+        }
+        if (status != DS_ERR_IO) {
+            *used_path = csv_candidates[i];
+            return status;
+        }
+    }
+
+    return status;
 }
 
 /* 打印主菜单。 */
@@ -612,6 +645,7 @@ int app_run(void)
     Song *songs = NULL;
     Song **refs = NULL;
     unsigned char *visited = NULL;
+    const char *csv_path = NULL;
     int count = 0;
     AvlTree *date_tree = NULL;
     AvlTree *dur_tree = NULL;
@@ -627,17 +661,18 @@ int app_run(void)
     int i;
 
     /* ---------- 第 1 步：先加载数据 ---------- */
-    status = song_store_load_csv(DEFAULT_CSV_PATH, &songs, &count);
+    status = load_songs(&csv_path, &songs, &count);
     if (status != DS_OK) {
-        printf("加载 %s 失败：%s\n", DEFAULT_CSV_PATH, ds_status_message(status));
+        printf("加载数据文件失败（已尝试 data/ 与 ../data/）：%s\n",
+               ds_status_message(status));
         return 1;
     }
     if (count <= 0) {
-        printf("文件 %s 里没有数据。\n", DEFAULT_CSV_PATH);
+        printf("文件 %s 里没有数据。\n", csv_path);
         song_store_free(songs);
         return 1;
     }
-    printf("一共加载了 %d 首歌。\n", count);
+    printf("从 %s 加载了 %d 首歌。\n", csv_path, count);
 
     /* 顺手把每首歌的地址抄一份到 refs，排行榜的 heap_top_n 要用。 */
     refs = (Song **)malloc((size_t)count * sizeof(Song *));
