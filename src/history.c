@@ -60,12 +60,10 @@ struct History {
 /* 函数作用：创建一个空的历史栈。
  * 参数：无。
  * 返回：成功返回新栈的地址；内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. malloc 一个 History，失败返回 NULL。
- * 2. 初始容量用 8，malloc 出 8 个 Song * 的数组。
- * 3. 第 2 步失败要把刚才的 History 也 free 掉，再返回 NULL。
- * 4. size 置 0、capacity 置 8，返回新栈的地址。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   分两次申请：先申请栈本体，再申请存放歌曲地址的格子。
+ *   第二次失败必须把第一次的栈本体也放掉，否则就漏内存了。
+ *   新栈没有记录，size 置 0、capacity 置初始值 8。
  */
 History *history_create(void)
 {
@@ -178,16 +176,19 @@ DsStatus history_pop(History *history, Song **out_song)
 /* 函数作用：看一眼当前是哪首歌，但不把它拿掉。
  * 参数：history —— 目标栈。
  * 返回：当前歌曲的地址；栈空或 history 是 NULL 返回 NULL。
- * 写的时候按下面步骤：
- * 1. history 是 NULL 或 size == 0，返回 NULL。
- * 2. 返回 items[size-1]。
- * 3. 千万不要改 size，这是 peek 和 pop 唯一的区别。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   栈顶永远在 items[size - 1]，直接读出来返回就行。
+ *   和 history_pop 唯一的区别就在这里：peek 只读，绝不改 size，
+ *   所以连着调两次 peek 拿到的是同一首，栈的深度也不会变。
+ *   栈空时返回 NULL，而不是报错 —— 调用方拿 NULL 判断「当前没有歌」很方便。
  */
 Song *history_peek(const History *history)
 {
-    (void)history;
-    return NULL;
+    if (history == NULL || history->size == 0) {
+        return NULL;
+    }
+
+    return history->items[history->size - 1];
 }
 
 /* ==================================================================
