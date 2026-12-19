@@ -225,27 +225,59 @@ DsStatus playlist_insert_at(Playlist *playlist, int position, Song *song)
  * 参数：playlist —— 目标列表；song_id —— 要删的歌曲编号。
  * 返回：成功 DS_OK；playlist 是 NULL 返回 DS_ERR_NULL；
  *       列表本来就是空返回 DS_ERR_EMPTY；没找到这个编号返回 DS_ERR_NOT_FOUND。
- * 写的时候按下面步骤：
- * 1. playlist 是 NULL 返回 DS_ERR_NULL；size == 0 返回 DS_ERR_EMPTY。
- * 2. 从 head 开始往后走，找第一个 song->id 等于 song_id 的节点，叫它 cur。
- * 3. 找到链表末尾还是没找到，返回 DS_ERR_NOT_FOUND。
- * 4. 摘掉 cur 时要改哪几根指针，分三种情况：
- *    a) 删的是第一首（head）：head = cur->next；
- *       如果新的 head 不是 NULL，就把它的 prev 置 NULL（它现在没有前一个了）。
- *    b) 删的是最后一首（tail）：tail = cur->prev；
- *       如果新的 tail 不是 NULL，就把它的 next 置 NULL。
- *    c) 删的是中间的：cur->prev->next = cur->next；cur->next->prev = cur->prev。
- *    注意列表只剩一首时 a 和 b 会同时成立，改完之后 head 和 tail 都变成 NULL，
- *    这才是空列表该有的样子。
- * 5. free(cur) 放掉这个节点（Song 不要 free），size 减 1，返回 DS_OK。
- * 6. 只删第一个匹配的，后面还有同编号的不要动。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   第一步先找节点：从头顺着 next 走，找到第一个编号相同的就停，
+ *   后面的同号节点一律不动；走到末尾还没找到就返回 DS_ERR_NOT_FOUND。
+ *   第二步摘节点，要照顾三种位置，判断方法是看它的前后邻居在不在：
+ *     前驱存在：让前驱的后继跳过 cur；
+ *     前驱不存在：说明 cur 是第一首，要改 head；
+ *     后继存在：让后继的前驱跳过 cur；
+ *     后继不存在：说明 cur 是最后一首，要改 tail。
+ *   这两个判断必须写成两个独立的 if，不能用 else if 串起来，
+ *   因为列表只剩一首时前后两个条件同时成立，只有都执行，
+ *   head 和 tail 才会一起变成 NULL，这才是空列表该有的样子。
+ *   第三步释放节点、规模减一；节点里的 Song 是借用的，不在这里释放，
+ *   真正的 Song 数组由集成层统一申请和释放。
+ *   只删第一个匹配这条规则，靠第一步「找到即停」来保证。
+ *   最后注意顺序：先改完前后邻居的指针，最后才 free(cur)。
  */
 DsStatus playlist_remove_by_id(Playlist *playlist, int song_id)
 {
-    (void)playlist;
-    (void)song_id;
-    return DS_ERR_INVALID_ARG;
+    PlaylistNode *cur;
+
+    if (playlist == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (playlist->size == 0) {
+        return DS_ERR_EMPTY;
+    }
+
+    /* 找到第一个编号匹配的节点就停，后面的同号节点不动。 */
+    cur = playlist->head;
+    while (cur != NULL && cur->song->id != song_id) {
+        cur = cur->next;
+    }
+    if (cur == NULL) {
+        return DS_ERR_NOT_FOUND;
+    }
+
+    if (cur->prev != NULL) {
+        cur->prev->next = cur->next;
+    } else {
+        /* 删的是第一首，表头往后挪。 */
+        playlist->head = cur->next;
+    }
+
+    if (cur->next != NULL) {
+        cur->next->prev = cur->prev;
+    } else {
+        /* 删的是最后一首，表尾往前挪。 */
+        playlist->tail = cur->prev;
+    }
+
+    free(cur);
+    playlist->size--;
+    return DS_OK;
 }
 
 /* 函数作用：把列表从头到尾走一遍，把每首歌的地址放进 out。
@@ -286,7 +318,7 @@ DsStatus playlist_traverse(const Playlist *playlist, SongList *out)
 /* 函数作用：取列表里一共有几首（已经写好，不用改）。
  * 参数：playlist —— 目标列表，可以是 NULL。
  * 返回：歌曲数量；playlist 是 NULL 时返回 0。
- * 写的时候按下面步骤：
+ * 实现说明：
  * 1. 这个函数已经写好，不需要你修改。
  */
 int playlist_size(const Playlist *playlist)
@@ -300,7 +332,7 @@ int playlist_size(const Playlist *playlist)
 /* 函数作用：判断列表是不是空的（已经写好，不用改）。
  * 参数：playlist —— 目标列表，可以是 NULL。
  * 返回：空列表或 playlist 是 NULL 时返回 true，否则 false。
- * 写的时候按下面步骤：
+ * 实现说明：
  * 1. 这个函数已经写好，不需要你修改。
  */
 bool playlist_is_empty(const Playlist *playlist)

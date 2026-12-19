@@ -255,5 +255,89 @@ int main(void)
         }
     }
 
+    /* 9. 空句柄与空指针：四个写操作都要返回 DS_ERR_NULL，且不改动列表。 */
+    DS_CHECK_EQ_INT(playlist_push_back(NULL, &song_a), DS_ERR_NULL,
+                    "playlist_push_back 句柄为空应返回 DS_ERR_NULL");
+    DS_CHECK_EQ_INT(playlist_insert_at(NULL, 0, &song_a), DS_ERR_NULL,
+                    "playlist_insert_at 句柄为空应返回 DS_ERR_NULL");
+    DS_CHECK_EQ_INT(playlist_remove_by_id(NULL, 1), DS_ERR_NULL,
+                    "playlist_remove_by_id 句柄为空应返回 DS_ERR_NULL");
+    DS_CHECK_EQ_INT(playlist_traverse(NULL, &out), DS_ERR_NULL,
+                    "playlist_traverse 句柄为空应返回 DS_ERR_NULL");
+    DS_CHECK_EQ_INT(playlist_size(NULL), 0, "playlist_size 传空指针应返回 0");
+    DS_CHECK(playlist_is_empty(NULL), "playlist_is_empty 传空指针应返回真");
+
+    {
+        Playlist *guard = playlist_create();
+
+        DS_CHECK(guard != NULL, "playlist_create 应返回非空（空指针参数用例）");
+
+        if (guard == NULL) {
+            DS_CHECK(0, "playlist_create 失败，空指针参数检查已跳过");
+        } else {
+            DS_CHECK_EQ_INT(playlist_push_back(guard, NULL), DS_ERR_NULL,
+                            "playlist_push_back 歌曲为空应返回 DS_ERR_NULL");
+            DS_CHECK_EQ_INT(playlist_insert_at(guard, 0, NULL), DS_ERR_NULL,
+                            "playlist_insert_at 歌曲为空应返回 DS_ERR_NULL");
+            DS_CHECK_EQ_INT(playlist_traverse(guard, NULL), DS_ERR_NULL,
+                            "playlist_traverse 结果列表为空应返回 DS_ERR_NULL");
+            DS_CHECK_EQ_INT(playlist_size(guard), 0, "空指针参数插入失败后 size 应仍为 0");
+            playlist_destroy(guard);
+        }
+    }
+
+    /* 10. 文档第九章指定的验收场景：依次插入 5、9、5，删除 5 后只剩 9、5。 */
+    {
+        Song song_5;
+        Song song_9;
+        Playlist *seq = playlist_create();
+
+        make_song(&song_5, 5, "Song_005");
+        make_song(&song_9, 9, "Song_009");
+        DS_CHECK(seq != NULL, "playlist_create 应返回非空（5/9/5 验收场景）");
+
+        if (seq == NULL) {
+            DS_CHECK(0, "playlist_create 失败，5/9/5 场景检查已跳过");
+        } else {
+            DS_CHECK_EQ_INT(playlist_push_back(seq, &song_5), DS_OK, "5/9/5：插入 5 应成功");
+            DS_CHECK_EQ_INT(playlist_push_back(seq, &song_9), DS_OK, "5/9/5：插入 9 应成功");
+            DS_CHECK_EQ_INT(playlist_push_back(seq, &song_5), DS_OK, "5/9/5：再插入 5 应成功");
+            DS_CHECK_EQ_INT(playlist_size(seq), 3, "5/9/5：三首插完后 size 应为 3");
+
+            status = song_list_init(&out);
+            if (status == DS_OK) {
+                DS_CHECK_EQ_INT(playlist_traverse(seq, &out), DS_OK, "5/9/5：遍历应返回 DS_OK");
+                DS_CHECK_EQ_INT(out.count, 3, "5/9/5：遍历应有 3 条");
+                if (out.count == 3) {
+                    DS_CHECK(out.items[0] == &song_5 && out.items[1] == &song_9
+                                 && out.items[2] == &song_5,
+                             "5/9/5：遍历顺序应为 5 -> 9 -> 5");
+                }
+                song_list_free(&out);
+            } else {
+                DS_CHECK(0, "song_list_init 失败，5/9/5 顺序检查已跳过");
+            }
+
+            DS_CHECK_EQ_INT(playlist_remove_by_id(seq, 5), DS_OK, "5/9/5：删除编号 5 应成功");
+            DS_CHECK_EQ_INT(playlist_size(seq), 2, "5/9/5：删除后 size 应为 2");
+
+            status = song_list_init(&out);
+            if (status == DS_OK) {
+                DS_CHECK_EQ_INT(playlist_traverse(seq, &out), DS_OK,
+                                "5/9/5：删除后遍历应返回 DS_OK");
+                DS_CHECK_EQ_INT(out.count, 2, "5/9/5：删除后应剩 2 条");
+                if (out.count == 2) {
+                    DS_CHECK(out.items[0] == &song_9, "5/9/5：删除后第 1 条应是编号 9");
+                    DS_CHECK(out.items[1] == &song_5, "5/9/5：删除后第 2 条应是剩下的编号 5");
+                }
+                song_list_free(&out);
+            } else {
+                DS_CHECK(0, "song_list_init 失败，5/9/5 删除后顺序检查已跳过");
+            }
+
+            playlist_destroy(seq);
+        }
+    }
+
     DS_TEST_SUMMARY("test_playlist");
 }
