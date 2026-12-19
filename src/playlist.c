@@ -66,34 +66,53 @@ struct Playlist {
 /* 函数作用：创建一个空列表。
  * 参数：无。
  * 返回：成功返回新列表的地址；内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. malloc 一个 Playlist，失败返回 NULL。
- * 2. head 和 tail 都置 NULL，size 置 0。
- * 3. 返回新列表的地址。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   只申请列表本体这一个东西。节点是后面加歌时才逐个申请的，
+ *   所以空列表的 head 和 tail 都是 NULL，size 是 0。
  */
 Playlist *playlist_create(void)
 {
-    return NULL;
+    Playlist *playlist = (Playlist *)malloc(sizeof(Playlist));
+
+    if (playlist == NULL) {
+        return NULL;
+    }
+
+    playlist->head = NULL;
+    playlist->tail = NULL;
+    playlist->size = 0;
+    return playlist;
 }
 
 /* 函数作用：把列表里的所有节点都释放掉。
  * 参数：playlist —— 要释放的列表，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. playlist 是 NULL 就直接返回。
- * 2. 从 head 开始，一个个往后走：每步先把 next 记下来，再 free 当前节点。
- *    先 free 就找不到下一个了。
- * 3. 节点里的 Song 不要 free，这里只放节点。
- * 4. 全部放完，再 free(playlist) 放列表本体。
- * 写完把下面的空实现删掉。
+ * 实现说明：
+ *   从 head 一路往后走，每步先把 next 存下来再放当前节点，
+ *   顺序反了就会在读 next 时访问已经释放的内存。
+ *   节点里存的 Song 是别处申请的，一首都不能在这里 free。
+ *   传 NULL 直接返回，这样调用方初始化失败时也能照常调用。
  */
 void playlist_destroy(Playlist *playlist)
 {
+    PlaylistNode *cur;
+
     if (playlist == NULL) {
         return;
     }
-    /* 这里还差：从 head 一路放掉所有节点，再放列表本体。 */
+
+    cur = playlist->head;
+    while (cur != NULL) {
+        PlaylistNode *next = cur->next;
+
+        free(cur);
+        cur = next;
+    }
+
+    playlist->head = NULL;
+    playlist->tail = NULL;
+    playlist->size = 0;
+    free(playlist);
 }
 
 /* ==================================================================
@@ -104,21 +123,40 @@ void playlist_destroy(Playlist *playlist)
 /* 函数作用：把一首歌加到列表最后，也就是排在 tail 后面。
  * 参数：playlist —— 目标列表；song —— 要加进来的歌曲地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. playlist 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. malloc 一个新节点：song 存进去，prev 指向原来的 tail，next 置 NULL。
- * 3. 分两种情况把新节点接上：
- *    a) 原来是空列表（tail 是 NULL）：head 和 tail 都改成新节点；
- *       新节点的 prev 这时是 NULL，正好是第一首该有的样子。
- *    b) 原来不是空列表：让原来的 tail->next 指向新节点，再把 tail 改成新节点。
- * 4. size 加 1，返回 DS_OK；malloc 失败返回 DS_ERR_MEMORY。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   新节点的 prev 一律先指向原来的 tail，next 一律是 NULL（它就是新的最后一首）。
+ *   然后分两种情况接上：
+ *     空列表：head 和 tail 都得指向它，因为现在只有这一首；
+ *     非空表：原来的 tail 的 next 指向它，再把 tail 挪到它身上。
+ *   空列表这种情况最容易漏 head，漏了之后遍历就什么都拿不到。
  */
 DsStatus playlist_push_back(Playlist *playlist, Song *song)
 {
-    (void)playlist;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    PlaylistNode *node;
+
+    if (playlist == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    node = (PlaylistNode *)malloc(sizeof(PlaylistNode));
+    if (node == NULL) {
+        return DS_ERR_MEMORY;
+    }
+
+    node->song = song;
+    node->prev = playlist->tail;
+    node->next = NULL;
+
+    if (playlist->tail == NULL) {
+        /* 原来是空列表，这一首既是第一首也是最后一首。 */
+        playlist->head = node;
+    } else {
+        playlist->tail->next = node;
+    }
+    playlist->tail = node;
+
+    playlist->size++;
+    return DS_OK;
 }
 
 /* 函数作用：在指定位置插入一首歌。
@@ -127,75 +165,149 @@ DsStatus playlist_push_back(Playlist *playlist, Song *song)
  *       song —— 要插入的歌曲地址。
  * 返回：成功 DS_OK；参数是 NULL 返回 DS_ERR_NULL；
  *       position 越界返回 DS_ERR_INVALID_ARG；内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. playlist 或 song 是 NULL，返回 DS_ERR_NULL。
- * 2. position 小于 0、或者大于 size，都算越界，返回 DS_ERR_INVALID_ARG。
- *    position 等于 size 是合法的，意思就是接在最后；小于 size 才是插在最前面或中间。
- * 3. position == size 时，直接照 playlist_push_back 的做法接在末尾就行。
- * 4. 其余情况先 malloc 一个新节点：song 存进去，prev 和 next 先置 NULL。
- * 5. 从 head 开始走 position 步，走到「原来站在 position 位置上的那个节点」，叫它 target。
- * 6. 把新节点接到 target 前面，一共要改四根指针，少一根链表就断：
- *    a) 新节点的 prev = target->prev；
- *    b) 新节点的 next = target；
- *    c) 如果 target->prev 不是 NULL，就让 target->prev->next = 新节点；
- *       如果它是 NULL，说明 target 原来是第一首，插到最前面了，
- *       这时要把 head 改成新节点；
- *    d) target->prev = 新节点。
- * 7. size 加 1，返回 DS_OK；malloc 失败返回 DS_ERR_MEMORY。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   position 等于 size 时就是接在最后，直接复用 playlist_push_back，不用重复写指针。
+ *   其余情况先走 position 步找到「原来站在这个位置上」的节点，记作 target，
+ *   然后把新节点插到 target 前面。四根指针按下面的顺序改，一步都不能省：
+ *     1) 新节点的 prev 指向 target 的前一个；
+ *     2) 新节点的 next 指向 target；
+ *     3) 前一个节点的 next 指向新节点 —— 但如果前一个不存在，
+ *        说明 target 原来是第一首，这次是插到最前面，要改的是 head；
+ *     4) 最后把 target 的 prev 改成新节点。
+ *   第 3 步是最容易写错的地方：直接写 target->prev->next 而不判空，插到最前面就会崩溃。
  */
 DsStatus playlist_insert_at(Playlist *playlist, int position, Song *song)
 {
-    (void)playlist;
-    (void)position;
-    (void)song;
-    return DS_ERR_INVALID_ARG;
+    PlaylistNode *node;
+    PlaylistNode *target;
+    int i;
+
+    if (playlist == NULL || song == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (position < 0 || position > playlist->size) {
+        return DS_ERR_INVALID_ARG;
+    }
+
+    /* 接在最后，和尾插完全一样。 */
+    if (position == playlist->size) {
+        return playlist_push_back(playlist, song);
+    }
+
+    node = (PlaylistNode *)malloc(sizeof(PlaylistNode));
+    if (node == NULL) {
+        return DS_ERR_MEMORY;
+    }
+
+    /* 走 position 步，停在原来站在这个位置上的节点。 */
+    target = playlist->head;
+    for (i = 0; i < position; i++) {
+        target = target->next;
+    }
+
+    node->song = song;
+    node->prev = target->prev;
+    node->next = target;
+
+    if (target->prev == NULL) {
+        /* target 原来是第一首，新节点成了新的表头。 */
+        playlist->head = node;
+    } else {
+        target->prev->next = node;
+    }
+    target->prev = node;
+
+    playlist->size++;
+    return DS_OK;
 }
 
 /* 函数作用：按编号删掉列表里第一首匹配的歌。
  * 参数：playlist —— 目标列表；song_id —— 要删的歌曲编号。
  * 返回：成功 DS_OK；playlist 是 NULL 返回 DS_ERR_NULL；
  *       列表本来就是空返回 DS_ERR_EMPTY；没找到这个编号返回 DS_ERR_NOT_FOUND。
- * 写的时候按下面步骤：
- * 1. playlist 是 NULL 返回 DS_ERR_NULL；size == 0 返回 DS_ERR_EMPTY。
- * 2. 从 head 开始往后走，找第一个 song->id 等于 song_id 的节点，叫它 cur。
- * 3. 找到链表末尾还是没找到，返回 DS_ERR_NOT_FOUND。
- * 4. 摘掉 cur 时要改哪几根指针，分三种情况：
- *    a) 删的是第一首（head）：head = cur->next；
- *       如果新的 head 不是 NULL，就把它的 prev 置 NULL（它现在没有前一个了）。
- *    b) 删的是最后一首（tail）：tail = cur->prev；
- *       如果新的 tail 不是 NULL，就把它的 next 置 NULL。
- *    c) 删的是中间的：cur->prev->next = cur->next；cur->next->prev = cur->prev。
- *    注意列表只剩一首时 a 和 b 会同时成立，改完之后 head 和 tail 都变成 NULL，
- *    这才是空列表该有的样子。
- * 5. free(cur) 放掉这个节点（Song 不要 free），size 减 1，返回 DS_OK。
- * 6. 只删第一个匹配的，后面还有同编号的不要动。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   第一步先找节点：从头顺着 next 走，找到第一个编号相同的就停，
+ *   后面的同号节点一律不动；走到末尾还没找到就返回 DS_ERR_NOT_FOUND。
+ *   第二步摘节点，要照顾三种位置，判断方法是看它的前后邻居在不在：
+ *     前驱存在：让前驱的后继跳过 cur；
+ *     前驱不存在：说明 cur 是第一首，要改 head；
+ *     后继存在：让后继的前驱跳过 cur；
+ *     后继不存在：说明 cur 是最后一首，要改 tail。
+ *   这两个判断必须写成两个独立的 if，不能用 else if 串起来，
+ *   因为列表只剩一首时前后两个条件同时成立，只有都执行，
+ *   head 和 tail 才会一起变成 NULL，这才是空列表该有的样子。
+ *   第三步释放节点、规模减一；节点里的 Song 是借用的，不在这里释放，
+ *   真正的 Song 数组由集成层统一申请和释放。
+ *   只删第一个匹配这条规则，靠第一步「找到即停」来保证。
+ *   最后注意顺序：先改完前后邻居的指针，最后才 free(cur)。
  */
 DsStatus playlist_remove_by_id(Playlist *playlist, int song_id)
 {
-    (void)playlist;
-    (void)song_id;
-    return DS_ERR_INVALID_ARG;
+    PlaylistNode *cur;
+
+    if (playlist == NULL) {
+        return DS_ERR_NULL;
+    }
+    if (playlist->size == 0) {
+        return DS_ERR_EMPTY;
+    }
+
+    /* 找到第一个编号匹配的节点就停，后面的同号节点不动。 */
+    cur = playlist->head;
+    while (cur != NULL && cur->song->id != song_id) {
+        cur = cur->next;
+    }
+    if (cur == NULL) {
+        return DS_ERR_NOT_FOUND;
+    }
+
+    if (cur->prev != NULL) {
+        cur->prev->next = cur->next;
+    } else {
+        /* 删的是第一首，表头往后挪。 */
+        playlist->head = cur->next;
+    }
+
+    if (cur->next != NULL) {
+        cur->next->prev = cur->prev;
+    } else {
+        /* 删的是最后一首，表尾往前挪。 */
+        playlist->tail = cur->prev;
+    }
+
+    free(cur);
+    playlist->size--;
+    return DS_OK;
 }
 
 /* 函数作用：把列表从头到尾走一遍，把每首歌的地址放进 out。
  * 参数：playlist —— 目标列表；out —— 已经创建好的 SongList，结果往里放。
  * 返回：成功 DS_OK（空列表也是 DS_OK）；参数是 NULL 返回 DS_ERR_NULL；
  *       放进 out 时内存不够返回 DS_ERR_MEMORY。
- * 写的时候按下面步骤：
- * 1. playlist 或 out 是 NULL，返回 DS_ERR_NULL。
- * 2. size == 0 说明是空列表，直接返回 DS_OK，out 保持空着。
- * 3. 从 head 开始顺着 next 一个个走，每到一个节点就 song_list_push(out, node->song)。
- * 4. 每次 push 都要看返回值，不是 DS_OK 就立刻把这个错误码往上返回。
- * 5. 全部成功返回 DS_OK。只读不写，链表本身一点都不要改。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   只读操作，顺着 next 走，不改 head/tail/size，也不动任何节点的指针。
+ *   空列表时循环一次都不进，直接返回 DS_OK，out 保持原样。
+ *   每次 push 都要看返回值，扩容失败就把错误码原样往上带。
  */
 DsStatus playlist_traverse(const Playlist *playlist, SongList *out)
 {
-    (void)playlist;
-    (void)out;
-    return DS_ERR_INVALID_ARG;
+    const PlaylistNode *cur;
+
+    if (playlist == NULL || out == NULL) {
+        return DS_ERR_NULL;
+    }
+
+    cur = playlist->head;
+    while (cur != NULL) {
+        DsStatus status = song_list_push(out, cur->song);
+
+        if (status != DS_OK) {
+            return status;
+        }
+        cur = cur->next;
+    }
+
+    return DS_OK;
 }
 
 /* ==================================================================
@@ -206,7 +318,7 @@ DsStatus playlist_traverse(const Playlist *playlist, SongList *out)
 /* 函数作用：取列表里一共有几首（已经写好，不用改）。
  * 参数：playlist —— 目标列表，可以是 NULL。
  * 返回：歌曲数量；playlist 是 NULL 时返回 0。
- * 写的时候按下面步骤：
+ * 实现说明：
  * 1. 这个函数已经写好，不需要你修改。
  */
 int playlist_size(const Playlist *playlist)
@@ -220,7 +332,7 @@ int playlist_size(const Playlist *playlist)
 /* 函数作用：判断列表是不是空的（已经写好，不用改）。
  * 参数：playlist —— 目标列表，可以是 NULL。
  * 返回：空列表或 playlist 是 NULL 时返回 true，否则 false。
- * 写的时候按下面步骤：
+ * 实现说明：
  * 1. 这个函数已经写好，不需要你修改。
  */
 bool playlist_is_empty(const Playlist *playlist)
