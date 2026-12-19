@@ -66,34 +66,53 @@ struct Playlist {
 /* 函数作用：创建一个空列表。
  * 参数：无。
  * 返回：成功返回新列表的地址；内存不够返回 NULL。
- * 写的时候按下面步骤：
- * 1. malloc 一个 Playlist，失败返回 NULL。
- * 2. head 和 tail 都置 NULL，size 置 0。
- * 3. 返回新列表的地址。
- * 写完把下面的占位 return 删掉。
+ * 实现说明：
+ *   只申请列表本体这一个东西。节点是后面加歌时才逐个申请的，
+ *   所以空列表的 head 和 tail 都是 NULL，size 是 0。
  */
 Playlist *playlist_create(void)
 {
-    return NULL;
+    Playlist *playlist = (Playlist *)malloc(sizeof(Playlist));
+
+    if (playlist == NULL) {
+        return NULL;
+    }
+
+    playlist->head = NULL;
+    playlist->tail = NULL;
+    playlist->size = 0;
+    return playlist;
 }
 
 /* 函数作用：把列表里的所有节点都释放掉。
  * 参数：playlist —— 要释放的列表，可以是 NULL。
  * 返回：无。
- * 写的时候按下面步骤：
- * 1. playlist 是 NULL 就直接返回。
- * 2. 从 head 开始，一个个往后走：每步先把 next 记下来，再 free 当前节点。
- *    先 free 就找不到下一个了。
- * 3. 节点里的 Song 不要 free，这里只放节点。
- * 4. 全部放完，再 free(playlist) 放列表本体。
- * 写完把下面的空实现删掉。
+ * 实现说明：
+ *   从 head 一路往后走，每步先把 next 存下来再放当前节点，
+ *   顺序反了就会在读 next 时访问已经释放的内存。
+ *   节点里存的 Song 是别处申请的，一首都不能在这里 free。
+ *   传 NULL 直接返回，这样调用方初始化失败时也能照常调用。
  */
 void playlist_destroy(Playlist *playlist)
 {
+    PlaylistNode *cur;
+
     if (playlist == NULL) {
         return;
     }
-    /* 这里还差：从 head 一路放掉所有节点，再放列表本体。 */
+
+    cur = playlist->head;
+    while (cur != NULL) {
+        PlaylistNode *next = cur->next;
+
+        free(cur);
+        cur = next;
+    }
+
+    playlist->head = NULL;
+    playlist->tail = NULL;
+    playlist->size = 0;
+    free(playlist);
 }
 
 /* ==================================================================
