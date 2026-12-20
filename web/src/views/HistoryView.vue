@@ -29,7 +29,7 @@ async function playById() {
   idInput.value = ''
 }
 
-async function quickPlay() {
+async function randomPlay() {
   try {
     const result = await api.songs({ limit: 1, offset: Math.floor(Math.random() * 500) })
     const song = result.items[0]
@@ -37,306 +37,159 @@ async function quickPlay() {
       await player.play(song.id)
     }
   } catch (err) {
-    ui.push(err instanceof ApiError ? err.message : '随机播放失败', 'error')
+    ui.push(err instanceof ApiError ? err.message : '播放失败', 'error')
   }
 }
 </script>
 
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
-        <h1>播放历史</h1>
-        <p>
-          顺序栈维护播放轨迹：播一首压栈，回退时弹栈，新栈顶就是上一首。只有一首时回退后栈为空，
-          系统提示「播放历史已空」。
-        </p>
-      </div>
-      <div class="head-actions">
-        <button class="btn" :disabled="player.busy" @click="quickPlay">
-          <AppIcon name="bolt" :size="14" />
-          随机播放一首
+    <PanelBox title="当前播放" :hint="`栈深 ${formatNumber(player.history.length)}`">
+      <template #actions>
+        <button class="btn small" :disabled="player.busy" @click="randomPlay">随机播放</button>
+        <button
+          class="btn small danger"
+          :disabled="player.busy || player.history.length === 0"
+          @click="player.back()"
+        >
+          <AppIcon name="back" :size="12" />
+          回退
         </button>
-        <button class="btn" :disabled="player.busy" @click="player.refreshHistory()">
-          <AppIcon name="refresh" :size="14" />
-          刷新
-        </button>
-      </div>
-    </div>
+      </template>
 
-    <div class="history-grid">
-      <PanelBox title="当前播放" hint="栈顶元素">
-        <div v-if="current" class="now-playing">
-          <div class="vinyl">
-            <span class="vinyl-hole" />
-          </div>
-          <div class="now-main">
-            <span class="tag gold">正在播放</span>
-            <h2>{{ current.title }}</h2>
-            <p>{{ current.artist }}</p>
-            <div class="now-meta">
-              <span class="mono">#{{ current.id }}</span>
-              <span class="mono">{{ formatDate(current.releaseDate) }}</span>
-              <span class="mono">{{ formatDuration(current.durationSec) }}</span>
-            </div>
-            <div class="now-actions">
-              <button class="btn" :disabled="player.busy" @click="player.addToPlaylist(current.id)">
-                <AppIcon name="plus" :size="13" />
-                加入播放列表
-              </button>
-              <button class="btn ghost" :disabled="player.busy" @click="player.back()">
-                <AppIcon name="back" :size="13" />
-                回退上一首
-              </button>
-            </div>
-          </div>
+      <div class="now">
+        <div v-if="current" class="now-main">
+          <strong class="now-title">{{ current.title }}</strong>
+          <span class="now-meta">
+            {{ current.artist }} · {{ formatDate(current.releaseDate) }} ·
+            {{ formatDuration(current.durationSec) }} · #{{ current.id }}
+          </span>
         </div>
-        <div v-else class="empty">
-          <strong>还没有播放记录</strong>
-          <span>右侧按编号播放，或从曲库、榜单、播放列表点「播放」</span>
-        </div>
-      </PanelBox>
+        <div v-else class="muted">没有播放记录</div>
 
-      <PanelBox title="压栈一首" hint="history_push">
-        <div class="stack-form">
-          <div class="field">
-            <label>歌曲编号</label>
+        <div class="now-actions">
+          <div class="play-input">
             <input
               v-model="idInput"
               class="input mono"
-              placeholder="例如 12122"
+              placeholder="歌曲编号"
               @keyup.enter="playById"
             />
-          </div>
-          <button class="btn primary" :disabled="player.busy" @click="playById">
-            <AppIcon name="play" :size="14" />
-            播放（压栈）
-          </button>
-          <div class="stack-stats">
-            <div>
-              <span class="muted">栈深</span>
-              <strong class="num">{{ formatNumber(player.history.length) }}</strong>
-            </div>
-            <div>
-              <span class="muted">回退</span>
-              <strong class="num">LIFO</strong>
-            </div>
+            <button class="btn primary" :disabled="player.busy" @click="playById">播放</button>
           </div>
           <button
-            class="btn danger"
-            :disabled="player.busy || player.history.length === 0"
-            @click="player.backAll()"
+            v-if="current"
+            class="btn"
+            :disabled="player.busy"
+            @click="player.addToPlaylist(current.id)"
           >
-            <AppIcon name="trash" :size="13" />
-            连续回退全部
+            <AppIcon name="plus" :size="13" />
+            加入播放列表
           </button>
         </div>
-      </PanelBox>
-    </div>
-
-    <PanelBox title="播放轨迹" hint="栈底 → 栈顶（最新在上）">
-      <template #actions>
-        <span class="tag mono">{{ player.history.length }} 层</span>
-      </template>
-      <div v-if="stack.length" class="stack-visual">
-        <div
-          v-for="(song, index) in stack"
-          :key="`${song.id}-${index}`"
-          class="stack-card"
-          :class="{ top: index === 0 }"
-          :style="{ marginLeft: `${Math.min(index, 8) * 6}px` }"
-        >
-          <span class="stack-depth mono">{{ stack.length - index }}</span>
-          <div class="stack-main">
-            <span class="stack-title">{{ song.title }}</span>
-            <span class="stack-sub">{{ song.artist }} · {{ formatDuration(song.durationSec) }}</span>
-          </div>
-          <span v-if="index === 0" class="tag gold">栈顶</span>
-          <button class="btn small ghost" @click="player.play(song.id)">重播</button>
-        </div>
       </div>
-      <div v-else class="empty">
-        <strong>栈是空的</strong>
-        <span>每播放一首就会压入一层</span>
+    </PanelBox>
+
+    <PanelBox title="播放轨迹" :hint="`${formatNumber(player.history.length)} 层`">
+      <template #actions>
+        <button
+          class="btn small danger"
+          :disabled="player.busy || player.history.length === 0"
+          @click="player.backAll()"
+        >
+          全部回退
+        </button>
+      </template>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th class="col-depth">层</th>
+              <th>歌曲</th>
+              <th class="right">时长</th>
+              <th class="col-actions"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(song, index) in stack" :key="`${song.id}-${index}`">
+              <td class="col-depth mono">
+                {{ stack.length - index }}
+                <span v-if="index === 0" class="tag blue">栈顶</span>
+              </td>
+              <td>
+                <span class="cell-title">{{ song.title }}</span>
+                <span class="cell-sub">{{ song.artist }}</span>
+              </td>
+              <td class="right mono">{{ formatDuration(song.durationSec) }}</td>
+              <td class="col-actions">
+                <div class="row-actions">
+                  <button class="btn small" @click="player.play(song.id)">重播</button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="stack.length === 0">
+              <td colspan="4"><div class="empty">播放历史为空</div></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </PanelBox>
   </div>
 </template>
 
 <style scoped>
-.history-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.now-playing {
+.now {
   display: flex;
-  gap: 20px;
   align-items: center;
-}
-
-.vinyl {
-  width: 132px;
-  height: 132px;
-  flex: none;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% 50%, #2a2f3c 0 18%, #101319 19% 24%, #1b1f28 25% 100%),
-    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 6px);
-  border: 1px solid var(--line-strong);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
-  position: relative;
-}
-
-.vinyl::after {
-  content: '';
-  position: absolute;
-  inset: 10%;
-  border-radius: 50%;
-  border: 1px dashed rgba(233, 180, 76, 0.28);
-  animation: spin 14s linear infinite;
-}
-
-.vinyl-hole {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: linear-gradient(145deg, var(--gold), #a97c25);
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  gap: 20px;
+  flex-wrap: wrap;
 }
 
 .now-main {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 3px;
   min-width: 0;
 }
 
-.now-main h2 {
-  font-size: 21px;
-  font-weight: 620;
-  line-height: 1.35;
-}
-
-.now-main p {
-  color: var(--text-dim);
-  font-size: 12.5px;
+.now-title {
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .now-meta {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  color: var(--muted);
+  font-size: 12.5px;
+  color: var(--text-2);
 }
 
 .now-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-.stack-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stack-stats {
-  display: flex;
-  gap: 26px;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.stack-stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.stack-stats span {
-  font-size: 11px;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-}
-
-.stack-stats strong {
-  font-size: 16px;
-}
-
-.stack-visual {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stack-card {
+  margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.02);
-  transition: border-color 0.16s ease, background 0.16s ease;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.stack-card.top {
-  border-color: rgba(233, 180, 76, 0.35);
-  background: linear-gradient(90deg, var(--gold-soft), rgba(255, 255, 255, 0.01));
-}
-
-.stack-depth {
-  width: 26px;
-  flex: none;
-  font-size: 11.5px;
-  color: var(--muted);
-  text-align: right;
-}
-
-.stack-main {
-  flex: 1;
-  min-width: 0;
+.play-input {
   display: flex;
-  flex-direction: column;
+  gap: 8px;
 }
 
-.stack-title {
-  font-size: 13px;
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.play-input .input {
+  width: 140px;
 }
 
-.stack-sub {
-  font-size: 11px;
+.col-depth {
+  width: 96px;
   color: var(--muted);
 }
 
-@media (max-width: 1100px) {
-  .history-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.col-depth .tag {
+  margin-left: 6px;
 }
 
-@media (max-width: 620px) {
-  .vinyl {
-    display: none;
-  }
+.col-actions {
+  width: 84px;
 }
 </style>
