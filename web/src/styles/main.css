@@ -351,6 +351,8 @@ p {
 .section-title {
   font-size: 15px;
   font-weight: 650;
+  white-space: nowrap;
+  flex: none;
 }
 
 .section-hint {
@@ -489,12 +491,6 @@ p {
 
 .music-card-cover {
   position: relative;
-}
-
-.music-card-cover :deep(.cover) {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
 }
 
 .music-card-play {
@@ -1730,6 +1726,22 @@ p {
   color: var(--text);
 }
 
+/* 纯文本歌词（无时间轴）：静态列表，可滚动 */
+.lyrics-plain {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.lyrics-plain .lyrics-line {
+  height: auto;
+  margin-bottom: 6px;
+  font-size: 14px;
+  line-height: 1.9;
+  color: var(--text-2);
+  white-space: normal;
+}
+
 /* ---------- 检索面板与列表 ---------- */
 
 .search-panel {
@@ -1758,6 +1770,333 @@ p {
 
 .np .empty-state {
   margin: auto;
+}
+
+/* ---------- 设计感细节 ---------- */
+
+:root {
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --grad-brand: linear-gradient(135deg, var(--primary), var(--accent));
+}
+
+/* 路由切换时页面轻微淡入上移 */
+.page {
+  animation: page-in 0.42s var(--ease) both;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 侧栏：品牌图标高光 + 选中项左侧竖条 */
+.brand-mark {
+  box-shadow: 0 6px 14px rgba(47, 107, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.nav-item {
+  position: relative;
+}
+
+.nav-item.router-link-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  transform: translateY(-50%);
+  border-radius: 0 3px 3px 0;
+  background: var(--grad-brand);
+}
+
+/* Hero：叠一层网格纹理，右侧留白处更有层次 */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.16;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.75) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.75) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: linear-gradient(100deg, #000 12%, transparent 68%);
+  -webkit-mask-image: linear-gradient(100deg, #000 12%, transparent 68%);
+}
+
+.hero .btn.light,
+.hero .btn.outline {
+  transition: background 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.hero .btn.light:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(12, 20, 45, 0.18);
+}
+
+/* 推荐卡片：入场错落 + 封面悬浮微缩放 */
+.recommend-grid .music-card {
+  animation: card-in 0.46s var(--ease) both;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.music-card-cover {
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.music-card-cover .cover {
+  transition: transform 0.45s var(--ease);
+}
+
+.music-card:hover .music-card-cover .cover {
+  transform: scale(1.05);
+}
+
+/* 播放条：顶部一条渐变细线，播放键悬浮放大 */
+.player-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(47, 107, 255, 0.45),
+    rgba(25, 195, 177, 0.45),
+    transparent
+  );
+}
+
+.ctrl.play {
+  transition: background 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ctrl.play:hover {
+  transform: scale(1.06);
+}
+
+.pb-track .cover {
+  transition: transform 0.3s var(--ease);
+}
+
+.pb-track:hover .cover {
+  transform: scale(1.06);
+}
+
+/* 播放页：白蒙层之上再叠两处柔光 */
+.np::after {
+  background: radial-gradient(560px 380px at 20% 18%, rgba(255, 255, 255, 0.5), transparent 62%),
+    radial-gradient(520px 360px at 82% 80%, rgba(47, 107, 255, 0.14), transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.88));
+}
+
+/* 面板标题前的品牌色短条 */
+.panel-title::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--grad-brand);
+  vertical-align: -1px;
+}
+
+.topbar h1 {
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+/* 表格与列表：悬停过渡更顺滑 */
+.table tbody tr {
+  transition: background 0.15s ease;
+}
+
+.track-row {
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.track-row:hover {
+  transform: translateX(2px);
+}
+
+/* 骨架屏改成流光 */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-3) 25%,
+    #eceff4 37%,
+    var(--surface-3) 63%
+  );
+  background-size: 400% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* 统计卡与面板：极轻的层次 */
+.stat {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.stat:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .recommend-grid .music-card,
+  .skeleton {
+    animation: none;
+  }
+
+  .music-card:hover .music-card-cover .cover,
+  .track-row:hover,
+  .ctrl.play:hover,
+  .pb-track:hover .cover {
+    transform: none;
+  }
+}
+
+/* ---------- 设计感 · 第二轮（全站） ---------- */
+
+/* 主内容区极淡氛围底色，白底不再发闷 */
+.main {
+  background: radial-gradient(900px 420px at 12% -6%, rgba(47, 107, 255, 0.06), transparent 62%),
+    radial-gradient(760px 380px at 94% 6%, rgba(25, 195, 177, 0.05), transparent 64%);
+}
+
+/* 顶栏底部渐变分隔线，与播放条呼应 */
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(47, 107, 255, 0.2),
+    rgba(25, 195, 177, 0.18),
+    transparent
+  );
+}
+
+/* 宽屏时页面内容居中 */
+.page {
+  margin: 0 auto;
+}
+
+/* 主按钮：渐变底 + 悬浮浮起 */
+.btn {
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn.primary {
+  background: linear-gradient(135deg, #3f79ff, #2f6bff 58%, #2459de);
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(47, 107, 255, 0.22);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #4d85ff, #2f6bff 58%, #2459de);
+  border-color: transparent;
+  box-shadow: 0 8px 18px rgba(47, 107, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+/* 表头字距，表格更精致 */
+.table thead th {
+  letter-spacing: 0.3px;
+}
+
+/* 分段控件内凹 + 激活项微阴影 */
+.segmented {
+  box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+
+/* 名次徽标光晕，金/银/铜各自配色 */
+.rank-badge {
+  box-shadow: 0 6px 14px rgba(47, 107, 255, 0.28);
+}
+
+.rank-badge.gold {
+  box-shadow: 0 6px 14px rgba(240, 169, 44, 0.32);
+}
+
+.rank-badge.silver {
+  box-shadow: 0 6px 14px rgba(154, 166, 184, 0.3);
+}
+
+.rank-badge.bronze {
+  box-shadow: 0 6px 14px rgba(192, 122, 75, 0.3);
+}
+
+/* 空状态图标带一圈柔光 */
+.empty-icon {
+  box-shadow: 0 0 0 8px rgba(47, 107, 255, 0.06);
+}
+
+/* Toast 左侧状态色条 */
+.toast {
+  position: relative;
+  overflow: hidden;
+  padding-left: 15px;
+}
+
+.toast::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--success);
+}
+
+.toast.error::before {
+  background: var(--danger);
+}
+
+/* 播放条封面浮起一点 */
+.pb-track .cover {
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.16);
+}
+
+/* 输入控件悬停反馈 */
+.input:hover:not(:focus),
+.select:hover:not(:focus) {
+  border-color: #c3c9d4;
 }
 
 /* ---------- 响应式 ---------- */
@@ -1841,6 +2180,11 @@ p {
   .page {
     padding: 14px 14px 32px;
     gap: 14px;
+  }
+
+  .section-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
   .hero {

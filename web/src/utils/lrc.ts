@@ -58,3 +58,26 @@ export function activeLineIndex(lines: LyricLine[], seconds: number): number {
   }
   return found
 }
+
+export interface ParsedLyrics {
+  lines: LyricLine[]
+  /* 是否带时间轴；纯文本歌词只能静态展示 */
+  timed: boolean
+}
+
+/* 优先按 LRC 解析；没有时间轴就退化成纯文本行，保证"有歌词就能显示" */
+export function parseLyrics(raw: string): ParsedLyrics {
+  const timed = parseLrc(raw)
+
+  if (timed.length > 0) {
+    return { lines: timed, timed: true }
+  }
+
+  const plain = raw
+    .split(/\r?\n/)
+    .map((row) => row.trim())
+    .filter((row) => row !== '')
+    .map((text) => ({ time: -1, text }))
+
+  return { lines: plain, timed: false }
+}

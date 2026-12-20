@@ -14,7 +14,7 @@ defineProps<{
     <div class="vinyl">
       <span class="vinyl-grooves" />
       <div class="vinyl-cover">
-        <CoverArt :title="title" :artist="artist" :src="cover" :size="0" />
+        <CoverArt :title="title" :artist="artist" :src="cover" :size="0" :rounded="true" />
       </div>
       <span class="vinyl-hole" />
     </div>

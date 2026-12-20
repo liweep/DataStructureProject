@@ -192,8 +192,7 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  async function removeFromPlaylist(id: number) {
-    busy.value = true
+  async function removeFromPlaylist(id: number) {    busy.value = true
     try {
       const result = await api.playlistRemove(id)
       await refreshPlaylist()
@@ -216,6 +215,28 @@ export const usePlayerStore = defineStore('player', () => {
       ui.push(result.message)
     } catch (err) {
       fail(err)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  /* 批量追加（只补队列里没有的），用于"播放推荐列表中的某一首" */
+  async function addManyToPlaylist(ids: number[]) {
+    const existing = new Set(playlist.value.map((song) => song.id))
+    const missing = ids.filter((id) => !existing.has(id))
+
+    if (missing.length === 0) {
+      return
+    }
+    busy.value = true
+    try {
+      for (const id of missing) {
+        await api.playlistAppend(id)
+      }
+      await refreshPlaylist()
+      ui.push(`已将 ${missing.length} 首加入播放列表`)
+    } catch (err) {
+      fail(err, '批量加入失败')
     } finally {
       busy.value = false
     }
@@ -404,6 +425,7 @@ export const usePlayerStore = defineStore('player', () => {
     refreshHistory,
     refreshAll,
     addToPlaylist,
+    addManyToPlaylist,
     removeFromPlaylist,
     clearPlaylist,
     play,

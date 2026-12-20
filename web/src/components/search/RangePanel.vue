@@ -101,7 +101,7 @@ async function search() {
           @play="play"
           @add="add"
         />
-        <EmptyState v-if="result.items.length === 0" title="区间内没有歌曲" hint="调整上下界再试" icon="search" />
+        <EmptyState v-if="result.items.length === 0" title="区间内没有歌曲" hint="换个区间再试" icon="search" />
       </div>
     </template>
     <EmptyState v-else-if="!loading" title="设置上下界后筛选" hint="AVL 区间查询 O(log n + k)" icon="search" />

@@ -6,7 +6,6 @@ import { api } from '@/api/client'
 import type { Song } from '@/api/types'
 import AppIcon from '@/components/AppIcon.vue'
 import PanelBox from '@/components/PanelBox.vue'
-import StatCard from '@/components/StatCard.vue'
 import CoverArt from '@/components/ui/CoverArt.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SectionHeader from '@/components/ui/SectionHeader.vue'
@@ -65,12 +64,49 @@ const rows = computed(() => {
   ]
 })
 
+/* 数据集末尾 400 首是后来补充的流行曲目，推荐与随机播放都从这里挑 */
+const POPULAR_WINDOW = 400
+/* 推荐里优先展示录音室版本，现场版/伴奏排到后面 */
+const ODD_TITLE = /live|现场|伴奏|remix|纯音乐|instrumental/i
+
+/* 固定 5 批推荐：打开是第 1 批，换一批循环，第 5 批之后回到第 1 批 */
+const BATCHES = 5
+const BATCH_SIZE = 16
+const FETCH_SIZE = 20
+const batch = ref(0)
+
+function windowSize(size: number): number {
+  return Math.max(1, Math.min(POPULAR_WINDOW, library.songCount) - size + 1)
+}
+
 async function loadRecommend() {
-  const result = await run(() => api.topn({ key: 'duration', n: 8 }))
+  if (library.songCount === 0) {
+    return
+  }
+  const offset = batch.value * FETCH_SIZE
+  const result = await run(() =>
+    api.songs({ offset, limit: FETCH_SIZE, sort: 'id', order: 'desc' })
+  )
 
   if (result) {
-    recommended.value = result.items
+    const studio = result.items.filter((song) => !ODD_TITLE.test(song.title))
+    const others = result.items.filter((song) => ODD_TITLE.test(song.title))
+
+    recommended.value = [...studio, ...others].slice(0, BATCH_SIZE)
   }
+}
+
+function nextBatch() {
+  batch.value = (batch.value + 1) % BATCHES
+  void loadRecommend()
+}
+
+/* 点推荐卡片：先把整批推荐并入播放队列，再从这首开始播 */
+async function playFromRecommend(song: Song) {
+  if (recommended.value.length > 0) {
+    await player.addManyToPlaylist(recommended.value.map((item) => item.id))
+  }
+  play(song)
 }
 
 async function shufflePlay() {
@@ -79,8 +115,8 @@ async function shufflePlay() {
   }
   shuffling.value = true
   try {
-    const offset = Math.floor(Math.random() * Math.max(1, library.songCount - 1))
-    const page = await api.songs({ offset, limit: 1 })
+    const offset = Math.floor(Math.random() * windowSize(1))
+    const page = await api.songs({ offset, limit: 1, sort: 'id', order: 'desc' })
 
     if (page.items[0]) {
       play(page.items[0])
@@ -131,46 +167,34 @@ onMounted(() => {
       </div>
     </section>
 
-    <div class="stat-grid">
-      <StatCard label="曲库规模" :value="formatNumber(library.songCount)" unit="首" :hint="meta?.dataset ?? '—'" />
-      <StatCard
-        label="索引条目"
-        :value="
-          formatNumber(
-            (meta?.indexes.hash ?? 0) +
-              (meta?.indexes.avlDate ?? 0) +
-              (meta?.indexes.avlDuration ?? 0) +
-              (meta?.indexes.trieTitleNodes ?? 0) +
-              (meta?.indexes.trieArtistNodes ?? 0)
-          )
-        "
-        unit="条"
-        hint="哈希 + AVL + Trie"
-      />
-      <StatCard label="播放列表" :value="formatNumber(meta?.indexes.playlist ?? 0)" unit="首" hint="双向链表" />
-      <StatCard label="播放历史" :value="formatNumber(meta?.indexes.history ?? 0)" unit="层" hint="顺序栈" />
-    </div>
-
     <section>
-      <SectionHeader title="为你推荐" hint="按真实时长取前 8 首">
+      <SectionHeader
+        title="为你推荐"
+        :hint="`第 ${batch + 1} / ${BATCHES} 批`"
+      >
         <template #actions>
-          <RouterLink to="/topn" class="btn small ghost">查看榜单</RouterLink>
+          <button class="btn small ghost" :disabled="loading" @click="nextBatch">
+            <AppIcon name="refresh" :size="12" />
+            换一批
+          </button>
+          <RouterLink to="/songs" class="btn small ghost">去曲库</RouterLink>
         </template>
       </SectionHeader>
 
       <div v-if="loading" class="card-grid" style="margin-top: 12px">
         <div v-for="i in 4" :key="i" class="skeleton" style="aspect-ratio: 3 / 4" />
       </div>
-      <div v-else-if="recommended.length > 0" class="card-grid" style="margin-top: 12px">
+      <div v-else-if="recommended.length > 0" class="card-grid recommend-grid" style="margin-top: 12px">
         <article
-          v-for="song in recommended"
+          v-for="(song, index) in recommended"
           :key="song.id"
           class="music-card"
-          @click="play(song)"
+          :style="{ animationDelay: `${index * 22}ms` }"
+          @click="playFromRecommend(song)"
         >
           <div class="music-card-cover">
             <CoverArt :title="song.title" :artist="song.artist" :size="0" />
-            <button class="music-card-play" title="播放" @click.stop="play(song)">
+            <button class="music-card-play" title="播放" @click.stop="playFromRecommend(song)">
               <AppIcon name="play" :size="14" />
             </button>
           </div>
@@ -232,6 +256,50 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.recommend-grid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1180px) {
+  .recommend-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .recommend-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .recommend-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+.recommend-grid .music-card {
+  gap: 6px;
+  padding: 8px;
+}
+
+.recommend-grid .music-card-title {
+  font-size: 12.5px;
+}
+
+.recommend-grid .music-card-artist {
+  font-size: 11px;
+}
+
+.recommend-grid .music-card-play {
+  right: 6px;
+  bottom: 6px;
+  width: 28px;
+  height: 28px;
+}
+
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
