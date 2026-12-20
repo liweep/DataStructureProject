@@ -56,7 +56,8 @@ M4 独立负责堆结构 `heap` 模块与 F4 功能的核心算法，是六个�
 | 文件 | 作用 | 备注 |
 | --- | --- | --- |
 | 【AI 可辅助】`include/heap.h` | 堆与 Top-N 的公开接口声明 | 头文件保护宏 `DS_HEAP_H`，只放 `typedef struct Heap Heap;` 与函数原型；本人逐行复核 |
-| 【手写】`src/heap.c`（堆结构、上浮下沉、`heap_top_n`） | 堆结构实现与 Top-N 算法 | 首行写归属注释「本人自研实现，禁止调包」与姓名学号（黎微微 / 036254105）；核心结构与算法本人逐行手写 |
+| 【手写】`src/heap.c`（4 个函数） | `heap_create`、`heap_destroy`、`heap_push`、`heap_pop`，含上浮下沉与比较规则 | 首行写归属注释「本人自研实现，禁止调包」与姓名学号（黎微微 / 036254105）；这 4 个函数由本人逐行手写 |
+| 【AI 可辅助】`src/heap.c` 的 `heap_top_n` | 小顶堆淘汰法取前 N 名 | 框架预置实现，本人复核并讲清方向反转与倒序输出 |
 | 【AI 可辅助】`src/heap.c`（`full_sort_top_n`） | 自写全排序基线 | 可用 `qsort` 或由 AI 生成初稿，本人复核并跑通，报告中说明实现方式 |
 | 【AI 可辅助】`tests/test_heap.c` | 堆与 Top-N 单体测试 | 独立 `main`，输出统一 `[PASS]` / `[FAIL]`；用例草稿可用 AI 生成，本人复核后跑通入库 |
 
@@ -130,7 +131,7 @@ DsStatus full_sort_top_n(Song **songs, int count, int n, SortKey key, SongList *
 - [ ] 【手写】实现 `heap_push`：写入尾部后上浮，比较失败即停，堆满返回 `DS_ERR_FULL`
 - [ ] 【手写】实现 `heap_pop`：取堆顶后把尾元素移到堆顶下沉，空堆返回 `NULL`
 - [ ] 【手写】统一内部比较函数，明确「字段大者优先、字段相同编号小者优先」的返回值含义并写注释
-- [ ] 【手写】实现 `heap_top_n`：容量为 N 的小根堆，先填满再与堆顶比较替换，最后升序弹出或反向填充到 `out`
+- [ ] 【AI 可辅助】复核框架预置的 `heap_top_n`：容量为 N 的小根堆，先填满再与堆顶比较替换，最后升序弹出并倒序写入 `out`
 - [ ] 【AI 可辅助】实现 `full_sort_top_n`：在自建指针索引数组上排序；核心堆仍手写，全排序基线允许使用标准库 `qsort`，报告中说明；若教师要求手写排序再替换为自写排序
 - [ ] 【AI 可辅助】补齐 `tests/test_heap.c` 核心用例 3-5 条（正常、边界、异常）并全部 PASS
 - [ ] 确认 `heap_top_n` 与 `full_sort_top_n` 在 1 千档样例上逐条一致
@@ -315,18 +316,18 @@ ctest --test-dir DataStructureProject/build -R heap --output-on-failure
 
 | 标注 | 含义 | 典型文件 |
 | --- | --- | --- |
-| 【手写】 | 由本人落笔与复核，AI 用于解释、审查与提建议 | `src/heap.c` 的堆结构、上浮下沉、`heap_top_n` |
-| 【AI 可辅助】 | AI 可生成初稿或样板，本人必须逐行复核、修改、编译并跑测试 | `include/heap.h`、`full_sort_top_n`、`tests/test_heap.c`、测试数据与曲线 |
+| 【手写】 | 由本人落笔与复核，AI 用于解释、审查与提建议 | `src/heap.c` 的 `heap_create`、`heap_destroy`、`heap_push`、`heap_pop` |
+| 【AI 可辅助】 | AI 可生成初稿或样板，本人必须逐行复核、修改、编译并跑测试 | `include/heap.h`、`heap_top_n`、`full_sort_top_n`、`tests/test_heap.c`、测试数据与曲线 |
 | 【AI 润色 + 本人定稿】 | AI 可润色表述，但个人技术章、AI 使用报告、答辩内容由本人撰写与核验 | 第 6 章、AI 使用报告、答辩讲稿 |
 
 ### 11.2 本人手写文件
 
-1. `src/heap.c` 的堆结构、上浮与下沉、比较器、`heap_create`、`heap_destroy`、`heap_push`、`heap_pop`、`heap_top_n`。
+1. `src/heap.c` 的 4 个函数：`heap_create`、`heap_destroy`、`heap_push`、`heap_pop`，含堆结构、上浮下沉与比较器。
 
 ### 11.3 本人可用 AI 辅助的文件
 
 1. `include/heap.h`：原型照抄 `02` 6.3，可由 AI 生成初稿，本人逐行复核后入库。
-2. `src/heap.c` 的 `full_sort_top_n`：允许使用标准库 `qsort` 或由 AI 生成初稿，本人复核、跑通并在报告中说明。
+2. `src/heap.c` 的 `heap_top_n`（小顶堆淘汰）与 `full_sort_top_n`：框架预置或允许使用标准库 `qsort`，本人复核、跑通并在报告中说明。
 3. `tests/test_heap.c`：用例草稿、断言模板与构造数据可由 AI 生成，本人复核并跑通后入库。
 4. 三档测试数据、曲线绘制、文档排版与 PPT。
 

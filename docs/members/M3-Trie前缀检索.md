@@ -58,7 +58,7 @@ Trie 按字节逐层建立路径：根节点不保存字符，其子节点链对
 | 文件 | 内容 | 入库要求 |
 | --- | --- | --- |
 | 【AI 可辅助】`include/trie.h` | 类型前置声明、五个函数原型、保护宏 `DS_TRIE_H` | 与 `02` 6.2 逐字一致，本人逐行复核 |
-| 【手写】`src/trie.c` | 节点定义、插入、前缀检索、递归释放、节点计数 | 首行归属注释含「本人自研实现，禁止调包」、姓名学号；核心结构与算法本人逐行手写 |
+| 【手写】`src/trie.c`（4 个函数） | 节点结构、子节点查找与创建、`trie_create`、`trie_destroy`、`trie_insert`、`trie_prefix_search` | 首行归属注释含「本人自研实现，禁止调包」、姓名学号；这 4 个函数由本人逐行手写 |
 | 【AI 可辅助】`tests/test_trie.c` | 独立 `main`，PASS/FAIL 输出，退出码 0 表示全通过 | 用例名与第八章清单一致；用例草稿可用 AI 生成，本人复核后跑通入库 |
 
 说明：核心结构 `.c` 由本人落笔并复核；其他文件可用 AI 生成初稿，经本人复核、编译并跑测试。
@@ -119,7 +119,7 @@ int trie_node_count(const Trie *trie);
 - [ ] 【手写】实现 `trie_prefix_search` 下推部分：路径不存在时返回 `DS_OK` 且不改动 `out`
 - [ ] 【手写】实现子树深度优先收集：先访问节点自身 `matches`，再递归 `first_child` 链
 - [ ] 【手写】实现 `trie_destroy`：递归 `first_child`、再处理 `next_sibling`、最后释放节点与 `matches`
-- [ ] 【手写】实现 `trie_node_count`
+- [ ] 【AI 可辅助】复核框架自带的 `trie_node_count` 访问器
 - [ ] 【AI 可辅助】核心用例 3-5 条（正常、边界、异常）全部 PASS；目标零警告，开发阶段允许临时警告，集成前清零
 
 ### 5.3 第 5 天：单体测试
@@ -334,13 +334,13 @@ DataStructureProject/build/perf_bench.exe DataStructureProject/data/songs_100k.c
 
 | 标注 | 含义 | 典型文件 |
 | --- | --- | --- |
-| 【手写】 | 由本人落笔与复核，AI 用于解释、审查与提建议 | `src/trie.c` |
+| 【手写】 | 由本人落笔与复核，AI 用于解释、审查与提建议 | `src/trie.c` 的 `trie_create`、`trie_destroy`、`trie_insert`、`trie_prefix_search` |
 | 【AI 可辅助】 | AI 可生成初稿或样板，本人必须逐行复核、修改、编译并跑测试 | `include/trie.h`、`tests/test_trie.c`、测试数据与曲线 |
 | 【AI 润色 + 本人定稿】 | AI 可润色表述，但个人技术章、AI 使用报告、答辩内容由本人撰写与核验 | 第 5 章、AI 使用报告、答辩讲稿 |
 
 ### 11.2 本人手写文件
 
-1. `src/trie.c`：节点结构、子节点查找或创建、`trie_insert`、`trie_prefix_search` 下推与子树收集、`trie_destroy` 递归释放、`trie_node_count`。
+1. `src/trie.c` 的 4 个函数：`trie_create`、`trie_destroy`、`trie_insert`、`trie_prefix_search`，含节点结构与子节点查找/创建、子树递归收集。
 
 ### 11.3 本人可用 AI 辅助的文件
 
