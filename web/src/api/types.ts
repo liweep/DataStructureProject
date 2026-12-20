@@ -138,6 +138,15 @@ export interface PerfResult {
   items: PerfRow[]
 }
 
+export interface PerfLive {
+  dataset: string
+  count: number
+  at: string
+  loadMs: number
+  hits: number
+  items: PerfRow[]
+}
+
 export interface BenchItem {
   algo: string
   label: string
