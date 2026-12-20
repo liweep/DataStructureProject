@@ -22,7 +22,7 @@ export const useLibraryStore = defineStore('library', () => {
 
   const datasetsBySize = computed(() =>
     [...datasets.value]
-      .filter((item) => item.name.startsWith('songs_') || item.name === 'sample_songs.csv')
+      .filter((item) => item.name.startsWith('songs_'))
       .sort((a, b) => a.rows - b.rows)
   )
 

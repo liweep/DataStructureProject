@@ -17,18 +17,8 @@ if not exist "build\ds_server.exe" (
 
 if not exist "%ROOT%web\dist\index.html" (
   echo [2/3] Building frontend ...
-  pushd "%ROOT%web"
-  if not exist node_modules call npm install
-  if errorlevel 1 (
-    popd
-    goto :error
-  )
-  call npm run build
-  if errorlevel 1 (
-    popd
-    goto :error
-  )
-  popd
+  call "%ROOT%web\build.bat"
+  if errorlevel 1 goto :error
 ) else (
   echo [2/3] Frontend dist already built.
 )

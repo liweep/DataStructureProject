@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import { api, ApiError } from '@/api/client'
 import type { Song } from '@/api/types'
@@ -13,10 +13,56 @@ export const usePlayerStore = defineStore('player', () => {
   const playlist = ref<Song[]>([])
   const history = ref<Song[]>([])
   const current = ref<Song | null>(null)
+  const playing = ref(false)
+  const elapsed = ref(0)
   const busy = ref(false)
+
+  let timer = 0
+  let queueIndex = -1
+  let advancing = false
+
+  const duration = computed(() => current.value?.durationSec ?? 0)
+  const progress = computed(() =>
+    duration.value > 0 ? Math.min(100, (elapsed.value / duration.value) * 100) : 0
+  )
 
   function fail(err: unknown, fallback = '操作失败') {
     ui.push(err instanceof ApiError ? err.message : fallback, 'error')
+  }
+
+  function clearTimer() {
+    if (timer) {
+      window.clearInterval(timer)
+      timer = 0
+    }
+  }
+
+  function startTimer() {
+    clearTimer()
+    timer = window.setInterval(tick, 250)
+  }
+
+  function tick() {
+    if (!playing.value || !current.value) {
+      return
+    }
+    elapsed.value = Math.min(duration.value, elapsed.value + 0.25)
+    if (elapsed.value >= duration.value) {
+      void next()
+    }
+  }
+
+  function syncQueueIndex() {
+    if (!current.value) {
+      queueIndex = -1
+      return
+    }
+    queueIndex = playlist.value.findIndex((song) => song.id === current.value?.id)
+  }
+
+  function stopPlayback() {
+    playing.value = false
+    clearTimer()
   }
 
   async function refreshPlaylist() {
@@ -33,7 +79,12 @@ export const usePlayerStore = defineStore('player', () => {
     try {
       const result = await api.history()
       history.value = result.items
-      current.value = result.current
+      if (!result.current) {
+        stopPlayback()
+        current.value = null
+        elapsed.value = 0
+        queueIndex = -1
+      }
       library.syncCounters(playlist.value.length, result.count)
     } catch (err) {
       fail(err, '播放历史加载失败')
@@ -54,6 +105,9 @@ export const usePlayerStore = defineStore('player', () => {
       if (result.playlist) {
         playlist.value = result.playlist.items
         library.syncCounters(result.playlist.count, history.value.length)
+        if (queueIndex >= 0) {
+          syncQueueIndex()
+        }
       }
       ui.push(result.message)
     } catch (err) {
@@ -68,6 +122,7 @@ export const usePlayerStore = defineStore('player', () => {
     try {
       const result = await api.playlistRemove(id)
       await refreshPlaylist()
+      syncQueueIndex()
       ui.push(result.message)
     } catch (err) {
       fail(err)
@@ -81,6 +136,7 @@ export const usePlayerStore = defineStore('player', () => {
     try {
       const result = await api.playlistClear()
       playlist.value = []
+      queueIndex = -1
       library.syncCounters(0, history.value.length)
       ui.push(result.message)
     } catch (err) {
@@ -90,11 +146,16 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  /* 播放一首：写入播放历史（压栈），从 0 开始计时 */
   async function play(id: number, silent = false) {
     busy.value = true
     try {
       const result = await api.historyPlay(id)
       current.value = result.current
+      elapsed.value = 0
+      playing.value = true
+      startTimer()
+      syncQueueIndex()
       await refreshHistory()
       if (!silent) {
         ui.push(result.message)
@@ -107,18 +168,88 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function playAll(songs: Song[]) {
-    for (const song of songs) {
-      await play(song.id, true)
+    if (songs.length === 0) {
+      return
     }
-    if (songs.length > 0) {
-      ui.push(`已把 ${songs.length} 首加入播放历史`)
+    queueIndex = 0
+    await play(songs[0].id, true)
+    ui.push(`开始播放队列，共 ${songs.length} 首`)
+  }
+
+  /* 播放器控制 */
+  function toggle() {
+    if (!current.value) {
+      if (playlist.value.length > 0) {
+        queueIndex = 0
+        void play(playlist.value[0].id, true)
+      }
+      return
     }
+    if (playing.value) {
+      playing.value = false
+      clearTimer()
+    } else {
+      if (elapsed.value >= duration.value) {
+        elapsed.value = 0
+      }
+      playing.value = true
+      startTimer()
+    }
+  }
+
+  function seek(seconds: number) {
+    if (!current.value) {
+      return
+    }
+    elapsed.value = Math.max(0, Math.min(duration.value, seconds))
+  }
+
+  async function next() {
+    if (advancing) {
+      return
+    }
+    advancing = true
+    try {
+      if (playlist.value.length === 0) {
+        stopPlayback()
+        elapsed.value = duration.value
+        return
+      }
+      const base = queueIndex >= 0 && queueIndex < playlist.value.length ? queueIndex : -1
+      const nextIndex = (base + 1) % playlist.value.length
+      queueIndex = nextIndex
+      await play(playlist.value[nextIndex].id, true)
+    } finally {
+      advancing = false
+    }
+  }
+
+  async function prev() {
+    if (playlist.value.length === 0) {
+      if (current.value) {
+        elapsed.value = 0
+      }
+      return
+    }
+    const base = queueIndex >= 0 ? queueIndex : 0
+    const prevIndex = (base - 1 + playlist.value.length) % playlist.value.length
+    queueIndex = prevIndex
+    await play(playlist.value[prevIndex].id, true)
   }
 
   async function back() {
     busy.value = true
     try {
       const result = await api.historyBack()
+      current.value = result.current
+      elapsed.value = 0
+      syncQueueIndex()
+      if (!result.current) {
+        stopPlayback()
+      } else {
+        playing.value = true
+        startTimer()
+      }
       await refreshHistory()
       ui.push(
         result.current ? `回到《${result.current.title}》` : `已离开《${result.popped.title}》`
@@ -140,6 +271,10 @@ export const usePlayerStore = defineStore('player', () => {
       for (let i = 0; i < total; i += 1) {
         await api.historyBack()
       }
+      stopPlayback()
+      current.value = null
+      elapsed.value = 0
+      queueIndex = -1
       await refreshHistory()
       ui.push(`已回退 ${total} 首，播放历史清空`)
     } catch (err) {
@@ -149,10 +284,21 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  function reset() {
+    stopPlayback()
+    current.value = null
+    elapsed.value = 0
+    queueIndex = -1
+  }
+
   return {
     playlist,
     history,
     current,
+    playing,
+    elapsed,
+    duration,
+    progress,
     busy,
     refreshPlaylist,
     refreshHistory,
@@ -162,7 +308,12 @@ export const usePlayerStore = defineStore('player', () => {
     clearPlaylist,
     play,
     playAll,
+    toggle,
+    seek,
+    next,
+    prev,
     back,
-    backAll
+    backAll,
+    reset
   }
 })

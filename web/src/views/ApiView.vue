@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { api, ApiError } from '@/api/client'
 import type { OpenApiDoc } from '@/api/types'
@@ -17,6 +17,23 @@ const methodClass: Record<string, string> = {
   DELETE: 'red'
 }
 
+const features = [
+  { no: '1', name: '按编号查询歌曲', module: 'M2', api: 'GET /api/songs/{id}' },
+  { no: '2', name: '按歌名或歌手前缀检索', module: 'M3', api: 'GET /api/prefix' },
+  { no: '3', name: '按发行时间或时长区间查询', module: 'M1', api: 'GET /api/range' },
+  { no: '4', name: '排序输出前 N 首（可为全部）', module: 'M4', api: 'GET /api/topn' },
+  { no: '5', name: '播放列表插入、删除、遍历', module: 'M5', api: 'GET/POST/DELETE /api/playlist' },
+  { no: '6', name: '播放历史入栈、回退上一首', module: 'M6', api: 'GET/POST/DELETE /api/history' }
+]
+
+const owners = computed(() => {
+  const map: Record<string, string> = {}
+  doc.value?.modules.forEach((item) => {
+    map[item.id] = item.owner
+  })
+  return map
+})
+
 async function load() {
   loading.value = true
   try {
@@ -33,6 +50,31 @@ onMounted(load)
 
 <template>
   <div class="page">
+    <PanelBox title="功能分工" hint="任务书必做功能">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th class="col-no">#</th>
+              <th>功能</th>
+              <th class="col-owner">负责人</th>
+              <th class="col-module">模块</th>
+              <th>接口</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in features" :key="item.no">
+              <td class="col-no mono">{{ item.no }}</td>
+              <td>{{ item.name }}</td>
+              <td class="col-owner">{{ owners[item.module] ?? '—' }}</td>
+              <td class="col-module mono">{{ item.module }}</td>
+              <td class="mono dim">{{ item.api }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </PanelBox>
+
     <PanelBox title="模块" :hint="`${doc?.modules.length ?? 0} 个`">
       <template #actions>
         <button class="btn small ghost" :disabled="loading" @click="load">刷新</button>
@@ -145,6 +187,19 @@ onMounted(load)
 
 .col-method {
   width: 84px;
+}
+
+.col-no {
+  width: 48px;
+  color: var(--muted);
+}
+
+.col-owner {
+  width: 96px;
+}
+
+.col-module {
+  width: 76px;
 }
 
 @media (max-width: 1100px) {

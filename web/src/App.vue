@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import AppIcon from '@/components/AppIcon.vue'
+import PlayerBar from '@/components/PlayerBar.vue'
 import ToastStack from '@/components/ToastStack.vue'
 import type { IconName } from '@/components/icons'
 import { useLibraryStore } from '@/stores/library'
@@ -48,6 +49,7 @@ async function onDatasetChange(event: Event) {
   const name = (event.target as HTMLSelectElement).value
   const ok = await library.activate(name)
   if (ok) {
+    player.reset()
     await player.refreshAll()
     activeDataset.value = name
   }
@@ -109,6 +111,8 @@ onBeforeUnmount(() => {
       </header>
 
       <RouterView />
+
+      <PlayerBar />
     </main>
 
     <ToastStack />
