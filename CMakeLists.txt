@@ -70,3 +70,21 @@ target_compile_options(perf_bench PRIVATE ${DS_WARNING_OPTIONS})
 if(WIN32)
     target_link_libraries(perf_bench PRIVATE winmm)
 endif()
+
+# 第 2 期：Web 服务（REST + 静态托管），把六个模块的公开接口完整暴露给前端。
+# 该层源码与核心模块分开存放，避免污染第一期的 src/ 与 include/。
+add_executable(ds_server
+    server/src/server_main.c
+    server/src/http_server.c
+    server/src/json.c
+    ${DS_MODULE_SOURCES}
+)
+target_include_directories(ds_server PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/server/include
+)
+target_compile_options(ds_server PRIVATE ${DS_WARNING_OPTIONS})
+
+if(WIN32)
+    target_link_libraries(ds_server PRIVATE ws2_32)
+endif()
