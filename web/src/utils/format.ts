@@ -88,3 +88,9 @@ export const ALGO_LABEL: Record<string, string> = {
 export function algoLabel(key: string): string {
   return ALGO_LABEL[key] ?? key
 }
+
+/* 本项目无音频文件，播放时跳转 QQ 音乐搜索该歌曲 */
+export function qqSearchUrl(title: string, artist: string): string {
+  const keyword = `${title} ${artist}`.trim()
+  return `https://y.qq.com/n/ryqq/search?w=${encodeURIComponent(keyword)}&t=song`
+}

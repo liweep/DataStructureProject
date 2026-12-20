@@ -8,7 +8,7 @@ import PanelBox from '@/components/PanelBox.vue'
 import SongTable from '@/components/SongTable.vue'
 import { usePlayerStore } from '@/stores/player'
 import { useUiStore } from '@/stores/ui'
-import { formatDate, formatDuration } from '@/utils/format'
+import { formatDate, formatDuration, qqSearchUrl } from '@/utils/format'
 
 const player = usePlayerStore()
 const ui = useUiStore()
@@ -178,6 +178,14 @@ onMounted(() => {
             <AppIcon name="plus" :size="13" />
             加入播放列表
           </button>
+          <a
+            class="btn"
+            :href="qqSearchUrl(selected.title, selected.artist)"
+            target="_blank"
+            rel="noreferrer"
+          >
+            QQ音乐
+          </a>
         </div>
       </div>
       <div v-else class="empty">点击表格中的歌曲或按编号查询</div>

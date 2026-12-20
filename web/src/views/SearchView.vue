@@ -17,7 +17,7 @@ const ui = useUiStore()
 type Tab = 'prefix' | 'range' | 'exact'
 const activeTab = ref<Tab>('prefix')
 
-const prefixText = ref('爱情')
+const prefixText = ref('再见')
 const prefixLoading = ref(false)
 const prefixResult = ref<PrefixResult | null>(null)
 

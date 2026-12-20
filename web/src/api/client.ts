@@ -7,6 +7,7 @@ import type {
   HistoryPush,
   HistoryState,
   Meta,
+  MusicResolve,
   OpenApiDoc,
   PerfLive,
   PerfResult,
@@ -160,6 +161,9 @@ export const api = {
     type: 'lookup' | 'range' | 'prefix' | 'topn',
     extra: Record<string, QueryValue> = {}
   ) => request<BenchResult>(`/api/bench${buildQuery({ type, ...extra })}`),
+
+  resolveMusic: (title: string, artist: string) =>
+    request<MusicResolve>(`/api/music/resolve${buildQuery({ title, artist })}`),
 
   openapi: () => request<OpenApiDoc>('/api/openapi')
 }
