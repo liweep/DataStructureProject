@@ -15,6 +15,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+/* 只有 Windows 需要这个头文件：用来把控制台代码页切成 UTF-8。
+ * 非 Windows 平台这段不参与编译，不影响纯 C11。 */
+#include <windows.h>
+#endif
+
 #include "app.h"
 #include "avl.h"
 #include "common.h"
@@ -196,14 +202,14 @@ static DsStatus load_songs(const char **used_path, Song **out_songs, int *out_co
 static void print_menu(void)
 {
     printf("\n===== 音乐库管理系统 =====\n");
-    printf("F1 按编号精确查询\n");
-    printf("F2 按歌名 / 歌手前缀检索\n");
-    printf("F3 按发行日期 / 时长区间筛选\n");
-    printf("F4 按发行日期 / 时长排序取前 N 首\n");
-    printf("F5 播放列表（插入、删除、遍历）\n");
-    printf("F6 播放历史（入栈、回退上一首）\n");
-    printf("L  浏览全部歌曲\n");
-    printf("Q  退出\n");
+    printf("1 按编号精确查询\n");
+    printf("2 按歌名 / 歌手前缀检索\n");
+    printf("3 按发行日期 / 时长区间筛选\n");
+    printf("4 按发行日期 / 时长排序取前 N 首\n");
+    printf("5 播放列表（插入、删除、遍历）\n");
+    printf("6 播放历史（入栈、回退上一首）\n");
+    printf("L 浏览全部歌曲\n");
+    printf("Q 退出\n");
     printf("请选择：");
 }
 
@@ -223,7 +229,7 @@ static void do_browse_all(const Song *songs, int count)
     }
 }
 
-/* F1 按编号精确查询：交给哈希表，找不到就是没这个编号。 */
+/* 1. 按编号精确查询：交给哈希表，找不到就是没这个编号。 */
 static int do_find_by_id(const HashTable *table)
 {
     int id;
@@ -282,7 +288,7 @@ static void sort_by_song_id(SongList *list)
     }
 }
 
-/* F2 按歌名或歌手前缀检索：歌名树和歌手树都查一遍，
+/* 2. 按歌名或歌手前缀检索：歌名树和歌手树都查一遍，
  * 合并后按编号去重（visited 标记）、按编号升序输出。
  */
 static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie,
@@ -356,7 +362,7 @@ static int do_prefix_search(const Trie *title_trie, const Trie *artist_trie,
     return is_fatal(status);
 }
 
-/* F3 按发行日期或时长区间筛选：日期树和时长树各一棵，闭区间 [low, high]。 */
+/* 3. 按发行日期或时长区间筛选：日期树和时长树各一棵，闭区间 [low, high]。 */
 static int do_range_query(const AvlTree *date_tree, const AvlTree *dur_tree)
 {
     char mode[INPUT_MAX];
@@ -413,7 +419,7 @@ static int do_range_query(const AvlTree *date_tree, const AvlTree *dur_tree)
     return is_fatal(status);
 }
 
-/* F4 按发行日期或时长排序取前 N 首：把 refs 交给 heap_top_n，它内部自己建小顶堆。 */
+/* 4. 按发行日期或时长排序取前 N 首：把 refs 交给 heap_top_n，它内部自己建小顶堆。 */
 static int do_top_n(Song **refs, int count)
 {
     char mode[INPUT_MAX];
@@ -459,7 +465,7 @@ static int do_top_n(Song **refs, int count)
     return is_fatal(status);
 }
 
-/* F5 播放列表：一个子菜单，反复操作同一个 Playlist。
+/* 5. 播放列表：一个子菜单，反复操作同一个 Playlist。
  * 编号是否存在由这里先用 hash_find 校验，playlist 自己不依赖哈希表。
  */
 static int do_playlist(Playlist *playlist, const HashTable *table)
@@ -558,7 +564,7 @@ static int do_playlist(Playlist *playlist, const HashTable *table)
     }
 }
 
-/* F6 播放历史：压栈 = 开始播这首，出栈 = 回到上一首。 */
+/* 6. 播放历史：压栈 = 开始播这首，出栈 = 回到上一首。 */
 static int do_history(History *history, const HashTable *table)
 {
     char choice[INPUT_MAX];
@@ -660,6 +666,21 @@ int app_run(void)
     int rc = 1;
     int i;
 
+    /* ---------- 第 0 步：把控制台切到 UTF-8 ---------- */
+#ifdef _WIN32
+    /*
+     * 中文 Windows 的控制台默认代码页是 GBK（936），
+     * 而本程序的源码、CSV 数据和字符串常量全部是 UTF-8 字节。
+     * 两边对不上就会出现两种情况：
+     *   1) 程序打印的中文在 cmd 里显示成乱码；
+     *   2) 用户输入的「中文前缀」是 GBK 字节，和 Trie 里的 UTF-8 对不上，搜不到结果。
+     * 所以在任何输出之前先把控制台的输入、输出代码页都切成 UTF-8。
+     * 非 Windows 平台没有这段，保持纯 C11。
+     */
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
+
     /* ---------- 第 1 步：先加载数据 ---------- */
     status = load_songs(&csv_path, &songs, &count);
     if (status != DS_OK) {
@@ -743,8 +764,8 @@ int app_run(void)
             running = 0;
         } else if (choice[0] == 'l' || choice[0] == 'L') {
             do_browse_all(songs, count);
-        } else if (choice[0] == 'f' || choice[0] == 'F') {
-            switch (choice[1]) {
+        } else if (choice[0] >= '1' && choice[0] <= '6' && choice[1] == '\0') {
+            switch (choice[0]) {
             case '1':
                 do_find_by_id(table);
                 break;
@@ -804,15 +825,15 @@ cleanup:
  * 六、菜单每一项调了哪个函数（对照用）
  * ==================================================================
  *
- * F1 按编号精确查询：  hash_find
- * F2 前缀检索：        trie_prefix_search（歌名树、歌手树各一次），
+ * 1 按编号精确查询：  hash_find
+ * 2 前缀检索：        trie_prefix_search（歌名树、歌手树各一次），
  *                      合并后用 visited 按编号去重，再按编号升序
- * F3 区间筛选：        avl_range_query（日期树 / 时长树各一棵）
- * F4 取前 N 首：       heap_top_n(refs, count, n, key, &out)
- * F5 播放列表：        playlist_push_back / playlist_insert_at /
+ * 3 区间筛选：        avl_range_query（日期树 / 时长树各一棵）
+ * 4 取前 N 首：       heap_top_n(refs, count, n, key, &out)
+ * 5 播放列表：        playlist_push_back / playlist_insert_at /
  *                      playlist_remove_by_id / playlist_traverse
- * F6 播放历史：        history_push / history_pop / history_peek
- * 浏览全部（辅助）：   for 循环直接打印 songs[i]，不经过任何结构
+ * 6 播放历史：        history_push / history_pop / history_peek
+ * L 浏览全部（辅助）：for 循环直接打印 songs[i]，不经过任何结构
  *
  * 每个功能打印的套路都一样：
  *   1) 先看函数返回值，不是 DS_OK 就打印 ds_status_message(status)；
