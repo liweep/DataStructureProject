@@ -1,27 +1,33 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
-import { api, ApiError } from '@/api/client'
+import { api } from '@/api/client'
 import type { Song } from '@/api/types'
 import AppIcon from '@/components/AppIcon.vue'
 import PanelBox from '@/components/PanelBox.vue'
-import { usePlayerStore } from '@/stores/player'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import TrackRow from '@/components/ui/TrackRow.vue'
+import { useAsyncTask } from '@/composables/useAsyncTask'
+import { useSongActions } from '@/composables/useSongActions'
 import { useUiStore } from '@/stores/ui'
-import { formatDate, formatDuration } from '@/utils/format'
+import { formatDuration, formatNumber } from '@/utils/format'
 
-const player = usePlayerStore()
 const ui = useUiStore()
+const { player, play, add, playAll } = useSongActions()
+const { loading: searching, run } = useAsyncTask('搜索失败')
 
 const idInput = ref('')
 const positionInput = ref('0')
 const keyword = ref('')
 const candidates = ref<Song[]>([])
-const searching = ref(false)
 
-const totalMinutes = computed(() => {
-  const seconds = player.playlist.reduce((sum, song) => sum + song.durationSec, 0)
-  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
-})
+const totalSeconds = computed(() =>
+  player.playlist.reduce((sum, song) => sum + song.durationSec, 0)
+)
+
+const summary = computed(
+  () => `${formatNumber(player.playlist.length)} 首 · 约 ${formatDuration(totalSeconds.value)}`
+)
 
 onMounted(() => {
   void player.refreshPlaylist()
@@ -29,6 +35,7 @@ onMounted(() => {
 
 async function addById(position?: number) {
   const id = Number(idInput.value)
+
   if (!Number.isInteger(id) || id <= 0) {
     ui.push('请输入正整数编号', 'error')
     return
@@ -39,6 +46,7 @@ async function addById(position?: number) {
 
 async function insertAt() {
   const position = Number(positionInput.value)
+
   if (!Number.isInteger(position) || position < 0) {
     ui.push('位置必须是不小于 0 的整数', 'error')
     return
@@ -48,32 +56,28 @@ async function insertAt() {
 
 async function search() {
   const text = keyword.value.trim()
+
   if (!text) {
     candidates.value = []
     return
   }
-  searching.value = true
-  try {
-    const result = await api.songs({ keyword: text, limit: 8, sort: 'id' })
-    candidates.value = result.items
-  } catch (err) {
-    ui.push(err instanceof ApiError ? err.message : '搜索失败', 'error')
-  } finally {
-    searching.value = false
-  }
+  const result = await run(() => api.songs({ keyword: text, limit: 8, sort: 'id' }))
+
+  candidates.value = result?.items ?? []
 }
 </script>
 
 <template>
   <div class="page">
     <div class="split">
-      <PanelBox :hint="`${player.playlist.length} 首 · ${totalMinutes}`">
+      <PanelBox :hint="summary">
         <template #actions>
           <button
             class="btn small"
             :disabled="player.busy || player.playlist.length === 0"
-            @click="player.playAll(player.playlist)"
+            @click="playAll(player.playlist)"
           >
+            <AppIcon name="play" :size="12" />
             全部播放
           </button>
           <button
@@ -85,47 +89,29 @@ async function search() {
           </button>
         </template>
 
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th class="col-rank">#</th>
-                <th>歌曲</th>
-                <th class="right">时长</th>
-                <th class="right">编号</th>
-                <th class="col-actions"></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(song, index) in player.playlist" :key="`${song.id}-${index}`">
-                <td class="col-rank mono">{{ index + 1 }}</td>
-                <td>
-                  <span class="cell-title">{{ song.title }}</span>
-                  <span class="cell-sub">{{ song.artist }} · {{ formatDate(song.releaseDate) }}</span>
-                </td>
-                <td class="right mono">{{ formatDuration(song.durationSec) }}</td>
-                <td class="right mono dim">{{ song.id }}</td>
-                <td class="col-actions">
-                  <div class="row-actions">
-                    <button class="btn icon small" title="播放" @click="player.play(song.id)">
-                      <AppIcon name="play" :size="13" />
-                    </button>
-                    <button
-                      class="btn icon small"
-                      title="移除"
-                      @click="player.removeFromPlaylist(song.id)"
-                    >
-                      <AppIcon name="trash" :size="13" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="player.playlist.length === 0">
-                <td colspan="5"><div class="empty">播放列表为空</div></td>
-              </tr>
-            </tbody>
-          </table>
+        <div v-if="player.playlist.length > 0" class="track-list">
+          <TrackRow
+            v-for="(song, index) in player.playlist"
+            :key="`${song.id}-${index}`"
+            :song="song"
+            :index="index"
+            show-index
+            :show-actions="false"
+            @play="play"
+          >
+            <template #trailing>
+              <button class="btn icon small" title="移除" @click.stop="player.removeFromPlaylist(song.id)">
+                <AppIcon name="trash" :size="13" />
+              </button>
+            </template>
+          </TrackRow>
         </div>
+        <EmptyState
+          v-else
+          title="播放列表还是空的"
+          hint="在曲库点「+」，或用右侧的编号 / 搜索添加"
+          icon="queue"
+        />
       </PanelBox>
 
       <div class="stack-col">
@@ -156,23 +142,24 @@ async function search() {
 
         <PanelBox title="搜索添加">
           <div class="search">
-            <input
-              v-model="keyword"
-              class="input"
-              placeholder="歌名或歌手"
-              @keyup.enter="search"
-            />
+            <input v-model="keyword" class="input" placeholder="歌名或歌手" @keyup.enter="search" />
             <button class="btn" :disabled="searching" @click="search">搜索</button>
           </div>
           <div v-if="candidates.length" class="candidates">
             <div v-for="song in candidates" :key="song.id" class="candidate">
               <div class="candidate-main">
-                <span class="cell-title">{{ song.title }}</span>
-                <span class="cell-sub">{{ song.artist }} · {{ formatDuration(song.durationSec) }}</span>
+                <span class="track-title">{{ song.title }}</span>
+                <span class="track-artist">{{ song.artist }} · {{ formatDuration(song.durationSec) }}</span>
               </div>
-              <button class="btn small" @click="player.addToPlaylist(song.id)">加入</button>
+              <button class="btn small" @click="add(song)">加入</button>
             </div>
           </div>
+          <EmptyState
+            v-else-if="!searching"
+            title="搜索后可直接加入"
+            hint="最多返回 8 条匹配"
+            icon="search"
+          />
         </PanelBox>
       </div>
     </div>
@@ -180,15 +167,6 @@ async function search() {
 </template>
 
 <style scoped>
-.col-rank {
-  width: 50px;
-  color: var(--muted);
-}
-
-.col-actions {
-  width: 84px;
-}
-
 .form {
   display: flex;
   flex-direction: column;
@@ -226,7 +204,7 @@ async function search() {
   align-items: center;
   gap: 10px;
   padding: 6px 4px;
-  border-bottom: 1px solid #f1f2f4;
+  border-bottom: 1px solid #f3f4f6;
 }
 
 .candidate:last-child {
@@ -236,5 +214,7 @@ async function search() {
 .candidate-main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 </style>

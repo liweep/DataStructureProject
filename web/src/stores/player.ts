@@ -3,6 +3,16 @@ import { computed, ref } from 'vue'
 
 import { api, ApiError } from '@/api/client'
 import type { Song } from '@/api/types'
+import {
+  audioDuration,
+  bindAudioHandlers,
+  pauseAudio,
+  realAudio,
+  resumeAudio,
+  seekAudio,
+  startAudio,
+  stopAudio
+} from '@/composables/useAudioEngine'
 import { useLibraryStore } from './library'
 import { useUiStore } from './ui'
 
@@ -16,17 +26,11 @@ export const usePlayerStore = defineStore('player', () => {
   const playing = ref(false)
   const elapsed = ref(0)
   const busy = ref(false)
-  /* 是否拿到了在线音频：拿不到就退回按时长模拟 */
-  const realAudio = ref(false)
 
   let timer = 0
   let queueIndex = -1
   let advancing = false
-  let audio: HTMLAudioElement | null = null
-  let pendingStart = false
   let playToken = 0
-
-  const audioDuration = ref(0)
 
   const duration = computed(() => {
     if (realAudio.value && audioDuration.value > 0) {
@@ -37,6 +41,23 @@ export const usePlayerStore = defineStore('player', () => {
   const progress = computed(() =>
     duration.value > 0 ? Math.min(100, (elapsed.value / duration.value) * 100) : 0
   )
+
+  /* 音频引擎的回调：真实播放时用音频时间，暂停/结束时同步状态 */
+  bindAudioHandlers({
+    onTime: (seconds) => {
+      elapsed.value = Math.min(seconds, duration.value)
+    },
+    onEnded: () => {
+      void next()
+    },
+    onPlay: () => {
+      playing.value = true
+    },
+    onPause: () => {
+      playing.value = false
+      clearTimer()
+    }
+  })
 
   function fail(err: unknown, fallback = '操作失败') {
     ui.push(err instanceof ApiError ? err.message : fallback, 'error')
@@ -54,6 +75,7 @@ export const usePlayerStore = defineStore('player', () => {
     timer = window.setInterval(tick, 250)
   }
 
+  /* 拿不到在线音源时，按时长模拟推进，保证进度条与自动下一首仍可用 */
   function tick() {
     if (!playing.value || !current.value) {
       return
@@ -64,76 +86,12 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  /* ---------- 在线音频 ---------- */
-
-  function ensureAudio(): HTMLAudioElement {
-    if (audio) {
-      return audio
-    }
-
-    const element = new Audio()
-
-    element.preload = 'auto'
-    element.style.display = 'none'
-    if (typeof document !== 'undefined' && document.body) {
-      document.body.appendChild(element)
-    }
-    element.addEventListener('timeupdate', () => {
-      if (realAudio.value) {
-        elapsed.value = Math.min(element.currentTime, duration.value)
-      }
-    })
-    element.addEventListener('loadedmetadata', () => {
-      if (Number.isFinite(element.duration)) {
-        audioDuration.value = element.duration
-      }
-    })
-    element.addEventListener('ended', () => {
-      void next()
-    })
-    element.addEventListener('play', () => {
-      if (realAudio.value) {
-        playing.value = true
-      }
-    })
-    element.addEventListener('pause', () => {
-      /* 切歌时的 load() 也会触发 pause，起始阶段不跟着改状态 */
-      if (!realAudio.value || pendingStart) {
-        return
-      }
-      playing.value = false
-      clearTimer()
-    })
-
-    audio = element
-    return element
-  }
-
-  function releaseAudio() {
-    if (audio) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
-    }
-    audioDuration.value = 0
-    realAudio.value = false
-  }
-
-  function stopPlayback() {
-    playToken += 1
-    pendingStart = false
-    playing.value = false
-    clearTimer()
-    releaseAudio()
-  }
-
-  /* 播放一首歌：优先用在线音频，接口不可用或没有版权时退回模拟计时 */
   async function startPlayback(song: Song) {
     playToken += 1
     const token = playToken
 
-    pendingStart = true
-    releaseAudio()
+    clearTimer()
+    stopAudio()
     elapsed.value = 0
     playing.value = true
 
@@ -148,27 +106,28 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
 
-    if (url) {
-      const element = ensureAudio()
-
-      element.src = url
-      realAudio.value = true
-      try {
-        await element.play()
-        pendingStart = false
-        return
-      } catch {
-        /* 播放被拦截或地址失效，继续走模拟计时 */
-      }
+    if (url && (await startAudio(url))) {
       if (token !== playToken) {
+        stopAudio()
         return
       }
-      releaseAudio()
+      playing.value = true
+      return
+    }
+    if (token !== playToken) {
+      return
     }
 
-    pendingStart = false
+    stopAudio()
     playing.value = true
     startTimer()
+  }
+
+  function stopPlayback() {
+    playToken += 1
+    playing.value = false
+    clearTimer()
+    stopAudio()
   }
 
   /* ---------- 队列与历史 ---------- */
@@ -302,18 +261,20 @@ export const usePlayerStore = defineStore('player', () => {
     if (playing.value) {
       playing.value = false
       clearTimer()
-      if (audio) {
-        audio.pause()
+      if (realAudio.value) {
+        pauseAudio()
       }
       return
     }
-    if (realAudio.value && audio) {
+    if (realAudio.value) {
       if (elapsed.value >= duration.value) {
-        audio.currentTime = 0
+        seekAudio(0)
       }
       playing.value = true
-      void audio.play().catch(() => {
-        playing.value = false
+      void resumeAudio().then((ok) => {
+        if (!ok) {
+          playing.value = false
+        }
       })
       return
     }
@@ -329,9 +290,10 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
     const target = Math.max(0, Math.min(duration.value, seconds))
+
     elapsed.value = target
-    if (realAudio.value && audio) {
-      audio.currentTime = target
+    if (realAudio.value) {
+      seekAudio(target)
     }
   }
 
@@ -348,6 +310,7 @@ export const usePlayerStore = defineStore('player', () => {
       }
       const base = queueIndex >= 0 && queueIndex < playlist.value.length ? queueIndex : -1
       const nextIndex = (base + 1) % playlist.value.length
+
       queueIndex = nextIndex
       await play(playlist.value[nextIndex].id, true)
     } finally {
@@ -359,14 +322,15 @@ export const usePlayerStore = defineStore('player', () => {
     if (playlist.value.length === 0) {
       if (current.value) {
         elapsed.value = 0
-        if (realAudio.value && audio) {
-          audio.currentTime = 0
+        if (realAudio.value) {
+          seekAudio(0)
         }
       }
       return
     }
     const base = queueIndex >= 0 ? queueIndex : 0
     const prevIndex = (base - 1 + playlist.value.length) % playlist.value.length
+
     queueIndex = prevIndex
     await play(playlist.value[prevIndex].id, true)
   }
@@ -375,6 +339,7 @@ export const usePlayerStore = defineStore('player', () => {
     busy.value = true
     try {
       const result = await api.historyBack()
+
       current.value = result.current
       elapsed.value = 0
       syncQueueIndex()
@@ -396,6 +361,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function backAll() {
     const total = history.value.length
+
     if (total === 0) {
       return
     }

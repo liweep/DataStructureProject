@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import AppIcon from './AppIcon.vue'
+import CoverArt from './ui/CoverArt.vue'
 import { usePlayerStore } from '@/stores/player'
 import { qqSearchUrl } from '@/utils/format'
 
@@ -14,6 +15,7 @@ const qqUrl = computed(() =>
 
 function clock(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))
+
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
@@ -21,27 +23,34 @@ const timeText = computed(() => clock(player.elapsed))
 const totalText = computed(() => clock(player.duration))
 
 const seekStyle = computed(() => ({
-  background: `linear-gradient(to right, var(--primary) ${player.progress}%, #e9ecf1 ${player.progress}%)`
+  background: `linear-gradient(to right, var(--primary) ${player.progress}%, var(--line) ${player.progress}%)`
 }))
 
 function onSeek(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value)
-  player.seek(value)
+  player.seek(Number((event.target as HTMLInputElement).value))
 }
 </script>
 
 <template>
   <div v-if="player.current" class="player-bar">
-    <div class="now">
-      <span class="now-title">{{ player.current.title }}</span>
-      <span class="now-artist">{{ player.current.artist }}</span>
-    </div>
+    <RouterLink to="/now-playing" class="pb-track" title="打开播放页">
+      <CoverArt :title="player.current.title" :artist="player.current.artist" :size="44" />
+      <span class="pb-meta">
+        <span class="pb-title">{{ player.current.title }}</span>
+        <span class="pb-artist">{{ player.current.artist }}</span>
+      </span>
+      <span v-if="player.realAudio" class="tag blue tiny">在线</span>
+    </RouterLink>
 
-    <div class="controls">
+    <div class="pb-controls">
       <button class="ctrl" title="上一首" @click="player.prev()">
         <AppIcon name="back" :size="15" />
       </button>
-      <button class="ctrl play" :title="player.playing ? '暂停' : '播放'" @click="player.toggle()">
+      <button
+        class="ctrl play"
+        :title="player.playing ? '暂停' : '播放'"
+        @click="player.toggle()"
+      >
         <AppIcon :name="player.playing ? 'pause' : 'play'" :size="15" />
       </button>
       <button class="ctrl" title="下一首" @click="player.next()">
@@ -49,8 +58,8 @@ function onSeek(event: Event) {
       </button>
     </div>
 
-    <div class="progress">
-      <span class="time mono">{{ timeText }}</span>
+    <div class="pb-progress">
+      <span class="pb-time mono">{{ timeText }}</span>
       <input
         class="seek"
         type="range"
@@ -62,170 +71,18 @@ function onSeek(event: Event) {
         aria-label="播放进度"
         @input="onSeek"
       />
-      <span class="time mono">{{ totalText }}</span>
+      <span class="pb-time mono">{{ totalText }}</span>
     </div>
 
-    <div class="bar-actions">
-      <a
-        class="btn small"
-        :href="qqUrl"
-        target="_blank"
-        rel="noreferrer"
-        title="在 QQ 音乐中搜索并播放"
-      >
-        QQ音乐
-      </a>
-      <RouterLink to="/playlist" class="btn small ghost">队列 {{ player.playlist.length }}</RouterLink>
+    <div class="pb-actions">
+      <RouterLink to="/playlist" class="pb-queue" title="播放队列">
+        <AppIcon name="list" :size="15" />
+        <span class="mono">{{ player.playlist.length }}</span>
+      </RouterLink>
+      <a class="pb-link" :href="qqUrl" target="_blank" rel="noreferrer">QQ 音乐</a>
       <button class="ctrl" title="关闭播放器" @click="player.reset()">
         <AppIcon name="close" :size="14" />
       </button>
     </div>
   </div>
 </template>
-
-<style scoped>
-.player-bar {
-  position: fixed;
-  left: var(--sidebar-width);
-  right: 0;
-  bottom: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 10px 24px;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-  box-shadow: 0 -4px 16px rgba(16, 24, 40, 0.06);
-}
-
-.now {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  width: 200px;
-}
-
-.now-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.now-artist {
-  font-size: 11.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ctrl {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.ctrl:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.ctrl.play {
-  width: 34px;
-  height: 34px;
-  background: var(--primary);
-  color: #fff;
-}
-
-.ctrl.play:hover {
-  background: var(--primary-hover);
-  color: #fff;
-}
-
-.progress {
-  flex: 1;
-  min-width: 120px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.time {
-  font-size: 11.5px;
-  color: var(--muted);
-  width: 40px;
-  text-align: center;
-}
-
-.seek {
-  flex: 1;
-  height: 4px;
-  appearance: none;
-  background: #e9ecf1;
-  border-radius: 999px;
-  outline: none;
-  cursor: pointer;
-}
-
-.seek::-webkit-slider-thumb {
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--primary);
-  border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.25);
-}
-
-.seek::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--primary);
-  border: 2px solid #fff;
-}
-
-.bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-@media (max-width: 860px) {
-  .player-bar {
-    left: 0;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 8px 12px;
-  }
-
-  .now {
-    width: auto;
-    flex: 1;
-  }
-
-  .progress {
-    order: 4;
-    flex-basis: 100%;
-  }
-
-  .bar-actions {
-    margin-left: auto;
-  }
-}
-</style>

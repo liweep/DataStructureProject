@@ -7,6 +7,8 @@ import type {
   HistoryPush,
   HistoryState,
   Meta,
+  MusicCover,
+  MusicLyric,
   MusicResolve,
   OpenApiDoc,
   PerfLive,
@@ -164,6 +166,12 @@ export const api = {
 
   resolveMusic: (title: string, artist: string) =>
     request<MusicResolve>(`/api/music/resolve${buildQuery({ title, artist })}`),
+
+  musicCover: (title: string, artist: string) =>
+    request<MusicCover>(`/api/music/cover${buildQuery({ title, artist })}`),
+
+  musicLyric: (title: string, artist: string) =>
+    request<MusicLyric>(`/api/music/lyric${buildQuery({ title, artist })}`),
 
   openapi: () => request<OpenApiDoc>('/api/openapi')
 }

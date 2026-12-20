@@ -2,6 +2,7 @@
 import { formatDate, formatDuration } from '@/utils/format'
 import type { Song } from '@/api/types'
 import AppIcon from './AppIcon.vue'
+import CoverArt from './ui/CoverArt.vue'
 
 withDefaults(
   defineProps<{
@@ -28,10 +29,10 @@ const emit = defineEmits<{
         <tr>
           <th v-if="showIndex" class="col-index">#</th>
           <th>歌曲</th>
-          <th>歌手</th>
-          <th class="right">发行日期</th>
+          <th class="col-artist">歌手</th>
+          <th class="right col-date">发行日期</th>
           <th class="right">时长</th>
-          <th v-if="showId" class="right">编号</th>
+          <th v-if="showId" class="right col-id">编号</th>
           <th class="col-actions"></th>
         </tr>
       </thead>
@@ -43,11 +44,14 @@ const emit = defineEmits<{
           @click="emit('select', song)"
         >
           <td v-if="showIndex" class="col-index mono">{{ index + 1 }}</td>
-          <td class="cell-title">{{ song.title }}</td>
-          <td class="dim">{{ song.artist }}</td>
-          <td class="right mono dim">{{ formatDate(song.releaseDate) }}</td>
+          <td class="cell-song">
+            <CoverArt :title="song.title" :artist="song.artist" :size="34" />
+            <span class="cell-title">{{ song.title }}</span>
+          </td>
+          <td class="dim col-artist">{{ song.artist }}</td>
+          <td class="right mono dim col-date">{{ formatDate(song.releaseDate) }}</td>
           <td class="right mono">{{ formatDuration(song.durationSec) }}</td>
-          <td v-if="showId" class="right mono dim">{{ song.id }}</td>
+          <td v-if="showId" class="right mono dim col-id">{{ song.id }}</td>
           <td class="col-actions">
             <div class="row-actions">
               <button class="btn icon small" title="加入播放列表" @click.stop="emit('add', song)">
@@ -79,17 +83,21 @@ const emit = defineEmits<{
   width: 84px;
 }
 
+.cell-song {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .table tbody tr {
   cursor: pointer;
 }
 
 @media (max-width: 860px) {
-  .table th:nth-child(2),
-  .table td:nth-child(2),
-  .table th:nth-child(3),
-  .table td:nth-child(3),
-  .table th:nth-child(4),
-  .table td:nth-child(4) {
+  .col-artist,
+  .col-date,
+  .col-id {
     display: none;
   }
 
@@ -105,8 +113,8 @@ const emit = defineEmits<{
     gap: 4px;
   }
 
-  .cell-title {
-    max-width: 150px;
+  .cell-song {
+    max-width: 190px;
   }
 }
 </style>

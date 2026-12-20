@@ -206,3 +206,15 @@ export interface MusicResolve {
   artist?: string
   message?: string
 }
+
+export interface MusicCover {
+  ok: boolean
+  cover?: string
+  message?: string
+}
+
+export interface MusicLyric {
+  ok: boolean
+  lyric?: string
+  message?: string
+}
